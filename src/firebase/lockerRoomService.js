@@ -78,6 +78,28 @@ export async function updateMatch(id, match) {
   await updateDoc(ref, { matches, updatedAt: serverTimestamp() });
 }
 
+// 현재 시즌을 pastSeasons에 보관하고 새 시즌을 시작
+// finalStats: 시즌 종료 시점 선수별 최종 기록 스냅샷
+export async function startNewSeason(id, { label, finalStats, matchesSnapshot, newBaseline }) {
+  const ref = doc(db, 'lockerRooms', id);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return;
+  const pastSeasons = snap.data().pastSeasons || [];
+  const newPastSeason = {
+    id: generateId(),
+    label,
+    matches: matchesSnapshot,
+    finalStats,
+    endedAt: Date.now(),
+  };
+  await updateDoc(ref, {
+    pastSeasons: [...pastSeasons, newPastSeason],
+    statsBaseline: newBaseline,
+    matches: [],
+    updatedAt: serverTimestamp(),
+  });
+}
+
 // 실시간 구독 - unsubscribe 함수 반환
 export function subscribeToLockerRoom(id, callback) {
   const ref = doc(db, 'lockerRooms', id);

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Trash2, Plus } from 'lucide-react';
+import { ArrowRight, Trash2, Plus, ChevronDown } from 'lucide-react';
 import { ensureSignedIn } from '../firebase/auth';
 import {
   createLineup,
@@ -43,6 +43,7 @@ export default function MyLineupsPage() {
   const [showLineupTip, setShowLineupTip] = useState(false);
   const [showLockerTip, setShowLockerTip] = useState(false);
   const [showAllLineups, setShowAllLineups] = useState(false);
+  const [lineupSectionOpen, setLineupSectionOpen] = useState(true);
 
   const LINEUP_PREVIEW_COUNT = 3;
 
@@ -248,7 +249,9 @@ export default function MyLineupsPage() {
                 alignItems: 'center',
                 gap: 6,
                 marginBottom: showLineupTip ? 8 : 12,
+                cursor: 'pointer',
               }}
+              onClick={() => setLineupSectionOpen((v) => !v)}
             >
               <h2
                 style={{
@@ -261,7 +264,7 @@ export default function MyLineupsPage() {
                 나의 라인업
               </h2>
               <button
-                onClick={() => setShowLineupTip((v) => !v)}
+                onClick={(e) => { e.stopPropagation(); setShowLineupTip((v) => !v); }}
                 style={{
                   width: 16,
                   height: 16,
@@ -282,6 +285,15 @@ export default function MyLineupsPage() {
               >
                 ?
               </button>
+              <ChevronDown
+                size={16}
+                color={C.sub}
+                style={{
+                  flexShrink: 0,
+                  transform: lineupSectionOpen ? 'rotate(0deg)' : 'rotate(-90deg)',
+                  transition: 'transform 0.2s',
+                }}
+              />
             </div>
             {showLineupTip && (
               <p
@@ -299,7 +311,7 @@ export default function MyLineupsPage() {
                 저장하고 링크로 팀원들에게 공유할 수 있어요.
               </p>
             )}
-            {loading ? (
+            {lineupSectionOpen && loading ? (
               <div
                 style={{
                   background: C.surface,
@@ -311,7 +323,7 @@ export default function MyLineupsPage() {
               >
                 불러오는 중...
               </div>
-            ) : (
+            ) : lineupSectionOpen ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {(showAllLineups ? myLineups : myLineups.slice(0, LINEUP_PREVIEW_COUNT)).map((lu) => (
                   <div
@@ -450,7 +462,7 @@ export default function MyLineupsPage() {
                   </button>
                 )}
               </div>
-            )}
+            ) : null}
           </div>
         )}
 

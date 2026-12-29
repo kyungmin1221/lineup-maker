@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Plus, X, Check, ArrowRight, Share2, ChevronDown, Pencil } from 'lucide-react';
 import { C, nextId } from '../constants';
-import { subscribeToLockerRoom, updateLockerRoom, joinLockerRoom, addMatch, deleteMatch, updateMatch } from '../firebase/lockerRoomService';
+import { subscribeToLockerRoom, updateLockerRoom, joinLockerRoom, addMatch, deleteMatch, updateMatch, startNewSeason } from '../firebase/lockerRoomService';
 import { subscribeToTeamLineups } from '../firebase/lineupService';
 import { aggregateTeamRecords, adjustArchivedStat } from '../lib/teamStats';
 import { ensureSignedIn } from '../firebase/auth';
@@ -29,6 +29,8 @@ export default function LockerRoomPage() {
   const [archivedRecord, setArchivedRecord] = useState({});
   const [statsBaseline, setStatsBaseline] = useState({});
   const [matches, setMatches] = useState([]);
+  const [pastSeasons, setPastSeasons] = useState([]);
+  const [showNewSeasonModal, setShowNewSeasonModal] = useState(false);
   const [uid, setUid] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [editName, setEditName] = useState('');
@@ -66,6 +68,7 @@ export default function LockerRoomPage() {
       setArchivedRecord(data.archivedRecord || {});
       setStatsBaseline(data.statsBaseline || {});
       setMatches(data.matches || []);
+      setPastSeasons(data.pastSeasons || []);
       setLoaded(true);
     });
     return unsub;
@@ -131,27 +134,29 @@ export default function LockerRoomPage() {
     }
   };
 
-  // 새 시즌 시작 시 선수 기록만 0으로 — 지금까지의 합계를 기준점(statsBaseline)으로
-  // 저장해두고, 이후로는 그 기준점 이후 증가분만 보여줌. 시즌 전적(matches)은 그대로 유지
-  const handleResetSeason = async () => {
-    const ok = window.confirm(
-      '선수 기록을 초기화할까요?\n골·도움·참석·MVP가 모두 0부터 다시 시작돼요.\n(시즌 전적 기록은 그대로 남아요)'
-    );
-    if (!ok) return;
+  const handleStartNewSeason = async (label) => {
+    setShowNewSeasonModal(false);
     try {
-      const rawStats = aggregateTeamRecords(players, teamLineups, archivedRecord);
-      const baseline = {};
+      const rawStats = aggregateTeamRecords(players, teamLineups, archivedRecord, statsBaseline);
+      const finalStats = {};
+      const newBaseline = {};
       for (const s of rawStats) {
-        baseline[s.playerId] = {
+        finalStats[s.playerId] = {
+          name: s.name, number: s.number,
+          goals: s.goals, assists: s.assists,
+          present: s.present, late: s.late,
+          absent: s.absent, mvpCount: s.mvpCount,
+        };
+        newBaseline[s.playerId] = {
           present: s.present, late: s.late, absent: s.absent,
           goals: s.goals, assists: s.assists, mvpCount: s.mvpCount,
         };
       }
-      await updateLockerRoom(id, { statsBaseline: baseline });
-      showToast('선수 기록이 초기화됐어요.');
+      await startNewSeason(id, { label, finalStats, matchesSnapshot: matches, newBaseline });
+      showToast(`"${label}"이 기록됐어요. 새 시즌을 시작합니다.`);
     } catch (err) {
       console.error(err);
-      showToast('초기화에 실패했습니다.');
+      showToast('시즌 전환에 실패했습니다.');
     }
   };
 
@@ -502,14 +507,23 @@ export default function LockerRoomPage() {
             loading={lineupsState === 'loading'}
             canEdit={!!uid && (uid === ownerId || memberIds.includes(uid))}
             matches={matches}
+            pastSeasons={pastSeasons}
             onAddMatch={handleAddMatch}
             onDeleteMatch={handleDeleteMatch}
             onUpdateMatch={handleUpdateMatch}
-            onResetSeason={handleResetSeason}
+            onStartNewSeason={() => setShowNewSeasonModal(true)}
           />
         )}
       </div>
       <Toast message={toast} />
+
+      {showNewSeasonModal && (
+        <NewSeasonModal
+          currentYear={new Date().getFullYear()}
+          onSave={handleStartNewSeason}
+          onClose={() => setShowNewSeasonModal(false)}
+        />
+      )}
     </div>
   );
 }
@@ -555,7 +569,7 @@ function LineupsTab({ lineups, loading, navigate }) {
 const STATS_SORT_TABS = [
   { key: 'goals', label: '골' },
   { key: 'assists', label: '도움' },
-  { key: 'attendance', label: '참석' },
+  { key: 'attendance', label: '출석' },
   { key: 'mvp', label: 'MVP' },
 ];
 
@@ -568,25 +582,95 @@ function sortStats(stats, sortBy) {
   return sorted;
 }
 
-function StatsTab({ teamId, players, lineups, archivedRecord, statsBaseline, loading, canEdit, matches, onAddMatch, onDeleteMatch, onUpdateMatch, onResetSeason }) {
-  // 경기 기록이 쌓일수록 선수 기록을 보려고 계속 스크롤해야 하는 걸 막기 위해
-  // "선수 기록"과 "시즌 전적"을 같은 화면에 다 펼치지 않고 서브탭으로 분리
+function StatsTab({ teamId, players, lineups, archivedRecord, statsBaseline, loading, canEdit, matches, onAddMatch, onDeleteMatch, onUpdateMatch, onStartNewSeason, pastSeasons }) {
+  const [seasonKey, setSeasonKey] = useState('current');
   const [view, setView] = useState('players');
   const [sortBy, setSortBy] = useState('goals');
   const [expandedPlayerId, setExpandedPlayerId] = useState(null);
+  const [displayOrder, setDisplayOrder] = useState(null); // 편집 중 sort 고정
+
+  const activePastSeason = seasonKey !== 'current'
+    ? (pastSeasons || []).find((s) => s.id === seasonKey)
+    : null;
 
   const ready = !loading && players.length > 0;
-  const stats = ready ? sortStats(aggregateTeamRecords(players, lineups, archivedRecord, statsBaseline), sortBy) : [];
+  const liveStats = ready
+    ? sortStats(aggregateTeamRecords(players, lineups, archivedRecord, statsBaseline), sortBy)
+    : [];
+  const currentStats = displayOrder || liveStats;
+
+  // 과거 시즌: finalStats 스냅샷에서 직접 파생
+  const pastStats = activePastSeason
+    ? sortStats(
+        Object.entries(activePastSeason.finalStats || {}).map(([playerId, s]) => ({ playerId, ...s })),
+        sortBy
+      )
+    : null;
+
+  const activeStats = activePastSeason ? pastStats : currentStats;
+  const activeMatches = activePastSeason ? (activePastSeason.matches || []) : matches;
+
+  const seasonTabs = [
+    { key: 'current', label: '현재 시즌' },
+    ...(pastSeasons || []).slice().reverse().map((s) => ({ key: s.id, label: s.label })),
+  ];
+
+  const handleExpand = (playerId) => {
+    if (expandedPlayerId === playerId) {
+      setExpandedPlayerId(null);
+      setDisplayOrder(null);
+    } else {
+      setDisplayOrder([...liveStats]);
+      setExpandedPlayerId(playerId);
+    }
+  };
+
+  const handleEditDone = () => {
+    setExpandedPlayerId(null);
+    setDisplayOrder(null);
+  };
+
   const highlight = (s) => {
     if (sortBy === 'assists') return `${s.assists}도움`;
-    if (sortBy === 'attendance') return `${s.present}참석`;
+    if (sortBy === 'attendance') return `${s.present}출석`;
     if (sortBy === 'mvp') return `MVP ${s.mvpCount}`;
     return `${s.goals}골`;
   };
 
   return (
     <div>
-      {/* 총 경기 수 — 기록된 매치 개수에서 그대로 파생 (직접 입력 X) */}
+      {/* 시즌 탭 — 과거 시즌이 하나라도 있을 때만 표시 */}
+      {seasonTabs.length > 1 && (
+        <div style={{ display: 'flex', gap: 6, marginBottom: 16, overflowX: 'auto', paddingBottom: 4 }}>
+          {seasonTabs.map((t) => {
+            const active = seasonKey === t.key;
+            return (
+              <button
+                key={t.key}
+                onClick={() => {
+                  setSeasonKey(t.key);
+                  setView('players');
+                  setExpandedPlayerId(null);
+                  setDisplayOrder(null);
+                }}
+                style={{
+                  padding: '5px 14px', borderRadius: 99, flexShrink: 0,
+                  fontSize: 12, fontWeight: active ? 700 : 500,
+                  background: active ? C.raised : 'transparent',
+                  color: active ? C.text : C.sub,
+                  border: `1.5px solid ${active ? C.borderMid : C.border}`,
+                  cursor: 'pointer', transition: 'all 0.15s',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* 총 경기 수 */}
       <div style={{
         display: 'flex', alignItems: 'center',
         background: C.surface, border: `1px solid ${C.border}`,
@@ -594,12 +678,12 @@ function StatsTab({ teamId, players, lineups, archivedRecord, statsBaseline, loa
       }}>
         <span style={{ fontSize: 13, fontWeight: 600, color: C.sub }}>
           총{' '}
-          <span style={{ fontSize: 15, fontWeight: 800, color: C.blueBright }}>{matches.length}</span>
+          <span style={{ fontSize: 15, fontWeight: 800, color: C.blueBright }}>{activeMatches.length}</span>
           경기
         </span>
       </div>
 
-      {/* 서브탭 — 선수 기록 / 시즌 전적 (동시에 안 펼치고 하나씩만 보여줌) */}
+      {/* 서브탭 */}
       <div style={{ display: 'flex', gap: 6, marginBottom: 16, borderBottom: `1px solid ${C.border}`, paddingBottom: 12 }}>
         {[{ key: 'players', label: '선수 기록' }, { key: 'matches', label: '시즌 전적' }].map((t) => {
           const active = view === t.key;
@@ -625,8 +709,8 @@ function StatsTab({ teamId, players, lineups, archivedRecord, statsBaseline, loa
       {view === 'matches' && (
         <MatchHistory
           players={players}
-          matches={matches}
-          canEdit={canEdit}
+          matches={activeMatches}
+          canEdit={canEdit && !activePastSeason}
           onAddMatch={onAddMatch}
           onDeleteMatch={onDeleteMatch}
           onUpdateMatch={onUpdateMatch}
@@ -639,18 +723,18 @@ function StatsTab({ teamId, players, lineups, archivedRecord, statsBaseline, loa
         <p style={{ fontSize: 13, color: C.muted }}>선수단을 먼저 등록해주세요.</p>
       ) : (
       <>
-      {canEdit && (
+      {canEdit && !activePastSeason && (
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
           <button
             type="button"
-            onClick={onResetSeason}
+            onClick={onStartNewSeason}
             style={{
-              fontSize: 11, fontWeight: 600, color: '#c43f3f',
-              background: 'transparent', border: '1px solid #c43f3f40',
+              fontSize: 11, fontWeight: 600, color: C.blueBright,
+              background: 'transparent', border: `1px solid ${C.blueBright}40`,
               borderRadius: 99, padding: '5px 12px', cursor: 'pointer',
             }}
           >
-            시즌 초기화
+            새 시즌 시작
           </button>
         </div>
       )}
@@ -678,8 +762,8 @@ function StatsTab({ teamId, players, lineups, archivedRecord, statsBaseline, loa
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {stats.map((s, i) => {
-          const expanded = expandedPlayerId === s.playerId;
+        {(activeStats || []).map((s, i) => {
+          const expanded = !activePastSeason && expandedPlayerId === s.playerId;
           return (
             <div
               key={s.playerId}
@@ -706,10 +790,10 @@ function StatsTab({ teamId, players, lineups, archivedRecord, statsBaseline, loa
                 <span style={{ fontSize: 13, fontWeight: 700, color: C.blueBright, flexShrink: 0, minWidth: 44, textAlign: 'right' }}>
                   {highlight(s)}
                 </span>
-                {canEdit && (
+                {canEdit && !activePastSeason && (
                   <button
                     type="button"
-                    onClick={() => setExpandedPlayerId(expanded ? null : s.playerId)}
+                    onClick={() => handleExpand(s.playerId)}
                     aria-label="기록 직접 수정"
                     title="기록 직접 수정"
                     style={{
@@ -725,10 +809,10 @@ function StatsTab({ teamId, players, lineups, archivedRecord, statsBaseline, loa
                 )}
               </div>
               <div style={{ paddingLeft: 74, fontSize: 11, color: C.sub, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                골 {s.goals} · 도움 {s.assists} · 참석 {s.present} · 지각 {s.late} · 불참 {s.absent} · MVP {s.mvpCount}
+                골 {s.goals} · 도움 {s.assists} · 출석 {s.present} · 지각 {s.late} · 불참 {s.absent} · MVP {s.mvpCount}
               </div>
-              {expanded && canEdit && (
-                <StatAdjustPanel stat={s} teamId={teamId} archivedRecord={archivedRecord} />
+              {expanded && (
+                <StatAdjustPanel stat={s} teamId={teamId} archivedRecord={archivedRecord} onDone={handleEditDone} />
               )}
             </div>
           );
@@ -743,32 +827,64 @@ function StatsTab({ teamId, players, lineups, archivedRecord, statsBaseline, loa
 const ADJUST_FIELDS = [
   { key: 'goals', label: '골', color: undefined },
   { key: 'assists', label: '도움', color: undefined },
-  { key: 'present', label: '참석', color: '#2ecc71' },
+  { key: 'present', label: '출석', color: '#2ecc71' },
   { key: 'late', label: '지각', color: '#f0ad4e' },
   { key: 'absent', label: '불참', color: '#c43f3f' },
   { key: 'mvpCount', label: 'MVP', color: '#f0ad4e' },
 ];
 
-// 경기 단위가 아니라 선수의 "총합"을 그 자리에서 바로 보정. 어느 경기에서
-// 난 기록인지는 따지지 않고, 보이는 합계를 델타만큼 조정해 팀 문서에 저장함
-function StatAdjustPanel({ stat, teamId, archivedRecord }) {
+function StatAdjustPanel({ stat, teamId, archivedRecord, onDone }) {
+  const [localValues, setLocalValues] = useState(() => ({
+    goals: stat.goals || 0,
+    assists: stat.assists || 0,
+    present: stat.present || 0,
+    late: stat.late || 0,
+    absent: stat.absent || 0,
+    mvpCount: stat.mvpCount || 0,
+  }));
+
   const handleChange = (field, delta) => {
-    const currentTotal = stat[field] || 0;
-    const next = adjustArchivedStat(archivedRecord, stat.playerId, field, delta, currentTotal);
-    updateLockerRoom(teamId, { archivedRecord: next }).catch(console.error);
+    setLocalValues((prev) => ({ ...prev, [field]: Math.max(0, prev[field] + delta) }));
+  };
+
+  const handleDone = () => {
+    const fields = ['goals', 'assists', 'present', 'late', 'absent', 'mvpCount'];
+    let newArchived = archivedRecord;
+    for (const field of fields) {
+      const delta = localValues[field] - (stat[field] || 0);
+      if (delta !== 0) {
+        newArchived = adjustArchivedStat(newArchived, stat.playerId, field, delta, stat[field] || 0);
+      }
+    }
+    updateLockerRoom(teamId, { archivedRecord: newArchived }).catch(console.error);
+    onDone();
   };
 
   return (
-    <div style={{ paddingLeft: 74, display: 'flex', flexWrap: 'wrap', gap: 14 }}>
-      {ADJUST_FIELDS.map((f) => (
-        <Stepper
-          key={f.key}
-          label={f.label}
-          count={stat[f.key] || 0}
-          onChange={(d) => handleChange(f.key, d)}
-          color={f.color}
-        />
-      ))}
+    <div style={{ paddingLeft: 74 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, marginBottom: 12 }}>
+        {ADJUST_FIELDS.map((f) => (
+          <Stepper
+            key={f.key}
+            label={f.label}
+            count={localValues[f.key]}
+            onChange={(d) => handleChange(f.key, d)}
+            color={f.color}
+          />
+        ))}
+      </div>
+      <button
+        type="button"
+        onClick={handleDone}
+        style={{
+          fontSize: 12, fontWeight: 700,
+          background: C.accent, color: C.accentInk,
+          border: 'none', borderRadius: 99,
+          padding: '7px 20px', cursor: 'pointer',
+        }}
+      >
+        수정 완료
+      </button>
     </div>
   );
 }
@@ -1067,6 +1183,73 @@ function AddMatchModal({ players, onSave, onClose, initialMatch }) {
             }}
           >
             {isEdit ? '수정' : '저장'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function NewSeasonModal({ currentYear, onSave, onClose }) {
+  const [label, setLabel] = useState(`${currentYear} 시즌`);
+
+  return (
+    <div
+      onClick={onClose}
+      style={{
+        position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)',
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        zIndex: 200, padding: '0 24px',
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          width: '100%', maxWidth: 360,
+          background: C.surface, borderRadius: 20, padding: '24px',
+        }}
+      >
+        <p style={{ fontSize: 16, fontWeight: 700, color: C.text, margin: '0 0 6px' }}>새 시즌 시작</p>
+        <p style={{ fontSize: 13, color: C.muted, margin: '0 0 16px', lineHeight: 1.6 }}>
+          현재 기록을 저장하고 새 시즌을 시작합니다.<br />선수 기록은 0부터 다시 집계돼요.
+        </p>
+        <input
+          autoFocus
+          value={label}
+          onChange={(e) => setLabel(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && label.trim()) onSave(label.trim()); }}
+          placeholder="시즌 이름 (예: 2026 시즌)"
+          style={{
+            width: '100%', boxSizing: 'border-box',
+            background: C.raised, border: `1px solid ${C.border}`, borderRadius: 10,
+            padding: '10px 12px', fontSize: 14, color: C.text, outline: 'none',
+            marginBottom: 16,
+          }}
+        />
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button
+            type="button"
+            onClick={onClose}
+            style={{
+              flex: 1, background: 'transparent', border: `1px solid ${C.border}`,
+              borderRadius: 12, padding: '12px', fontSize: 14, fontWeight: 700,
+              color: C.sub, cursor: 'pointer',
+            }}
+          >
+            취소
+          </button>
+          <button
+            type="button"
+            onClick={() => label.trim() && onSave(label.trim())}
+            disabled={!label.trim()}
+            style={{
+              flex: 1, background: C.accent, border: 'none',
+              borderRadius: 12, padding: '12px', fontSize: 14, fontWeight: 700,
+              color: C.accentInk, cursor: label.trim() ? 'pointer' : 'default',
+              opacity: label.trim() ? 1 : 0.5,
+            }}
+          >
+            시작
           </button>
         </div>
       </div>
