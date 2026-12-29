@@ -21,11 +21,6 @@ function preloadFirebasePlugin() {
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), preloadFirebasePlugin()],
-  resolve: {
-    alias: {
-      '@apps-in-toss/web-framework': path.resolve('./src/lib/tossFramework.js'),
-    },
-  },
   build: {
     rollupOptions: {
       output: {

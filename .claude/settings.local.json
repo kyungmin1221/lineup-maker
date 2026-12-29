@@ -12,9 +12,15 @@
       "mcp__apps-in-toss__search_docs",
       "mcp__apps-in-toss__get_doc",
       "Bash(node_modules/.bin/granite --help)",
+      "WebFetch(domain:developers-apps-in-toss.toss.im)",
       "Bash(git stash *)",
-      "Bash(python *)",
-      "Read(//c/Users/kpark26/AppData/Local/ms-playwright/**)"
+      "Bash(git pull *)",
+      "Bash(git checkout *)",
+      "Bash(git add *)",
+      "Bash(npx vite *)",
+      "Bash(npx tsc *)",
+      "mcp__ide__getDiagnostics",
+      "Bash(git commit *)"
     ]
   }
 }
