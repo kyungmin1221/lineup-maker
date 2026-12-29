@@ -2,13 +2,13 @@ import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Plus, X, Check, ArrowRight, Share2, ChevronDown, Pencil } from 'lucide-react';
 import { C, nextId } from '../constants';
-import { subscribeToLockerRoom, updateLockerRoom, joinLockerRoom, addMatch, deleteMatch, updateMatch, startNewSeason } from '../firebase/lockerRoomService';
+import { subscribeToLockerRoom, updateLockerRoom, joinLockerRoom, addMatch, deleteMatch, updateMatch, startNewSeason, renamePastSeason } from '../firebase/lockerRoomService';
 import { subscribeToTeamLineups } from '../firebase/lineupService';
 import { aggregateTeamRecords, adjustArchivedStat } from '../lib/teamStats';
 import { ensureSignedIn } from '../firebase/auth';
 import { useToast } from '../hooks/useToast';
 import Toast from '../components/Toast';
-import { share, getTossShareLink } from '@apps-in-toss/web-framework';
+import { Share } from '@apps-in-toss/web-framework';
 import { Stepper } from '../components/MatchRecord';
 
 const POSITION_COLORS = { GK: '#f59e0b', DF: '#3b82f6', MF: '#10b981', ST: '#ef4444' };
@@ -43,6 +43,7 @@ export default function LockerRoomPage() {
   const [matches, setMatches] = useState([]);
   const [pastSeasons, setPastSeasons] = useState([]);
   const [showNewSeasonModal, setShowNewSeasonModal] = useState(false);
+  const [renamingSeasonId, setRenamingSeasonId] = useState(null);
   const [uid, setUid] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [editName, setEditName] = useState('');
@@ -63,6 +64,7 @@ export default function LockerRoomPage() {
   const [teamLineups, setTeamLineups] = useState([]);
   const [lineupsState, setLineupsState] = useState('idle'); // 'idle' | 'loading' | 'loaded'
   const [profilePlayerId, setProfilePlayerId] = useState(null);
+  const [seasonKey, setSeasonKey] = useState('current');
   const needsLineups = tab !== 'players' || !!profilePlayerId;
 
   // 로그인(익명) 식별 — 합류 여부·삭제 권한 판단에 사용
@@ -174,6 +176,16 @@ export default function LockerRoomPage() {
     }
   };
 
+  const handleRenameSeason = async (newLabel) => {
+    setRenamingSeasonId(null);
+    try {
+      await renamePastSeason(id, renamingSeasonId, newLabel);
+    } catch (err) {
+      console.error(err);
+      showToast('이름 변경에 실패했습니다.');
+    }
+  };
+
   const handleTabChange = (key) => {
     setTab(key);
     setSearchParams(key === 'players' ? {} : { tab: key }, { replace: true });
@@ -194,8 +206,8 @@ export default function LockerRoomPage() {
     try {
       const path = `/locker-room/${id}?tab=stats`;
       if (window.location.hostname.includes('tossmini.com')) {
-        const tossLink = await getTossShareLink(`intoss://lineupmaker${path}`, 'https://lineup-maker-tau.vercel.app/og-image.png');
-        await share({ message: `${name || '팀'} 기록\n${tossLink}` });
+        const tossLink = await Share.createLink({ path: `intoss://lineupmaker${path}`, ogImageUrl: 'https://lineup-maker-tau.vercel.app/og-image.png' });
+        await Share.sendMessage({ message: `${name || '팀'} 기록\n${tossLink}` });
       } else {
         await navigator.clipboard.writeText(`${window.location.origin}${path}`);
         showToast('기록 링크가 복사됐어요!');
@@ -212,8 +224,8 @@ export default function LockerRoomPage() {
     try {
       const path = `/locker-room/${id}`;
       if (window.location.hostname.includes('tossmini.com')) {
-        const tossLink = await getTossShareLink(`intoss://lineupmaker${path}`, 'https://lineup-maker-tau.vercel.app/og-image.png');
-        await share({ message: `${name || '팀'} 라커룸 관리자로 초대해요\n${tossLink}` });
+        const tossLink = await Share.createLink({ path: `intoss://lineupmaker${path}`, ogImageUrl: 'https://lineup-maker-tau.vercel.app/og-image.png' });
+        await Share.sendMessage({ message: `${name || '팀'} 라커룸 관리자로 초대해요\n${tossLink}` });
       } else {
         await navigator.clipboard.writeText(`${window.location.origin}${path}`);
         showToast('관리자 초대 링크가 복사됐어요!');
@@ -580,7 +592,10 @@ export default function LockerRoomPage() {
             onDeleteMatch={handleDeleteMatch}
             onUpdateMatch={handleUpdateMatch}
             onStartNewSeason={() => setShowNewSeasonModal(true)}
+            onRenameSeason={(seasonId) => setRenamingSeasonId(seasonId)}
             onPlayerClick={(pid) => setProfilePlayerId(pid)}
+            seasonKey={seasonKey}
+            onSeasonChange={setSeasonKey}
           />
         )}
       </div>
@@ -594,16 +609,35 @@ export default function LockerRoomPage() {
         />
       )}
 
+      {renamingSeasonId && (
+        <RenameSeasonModal
+          initialLabel={pastSeasons.find(s => s.id === renamingSeasonId)?.label ?? ''}
+          onSave={handleRenameSeason}
+          onClose={() => setRenamingSeasonId(null)}
+        />
+      )}
+
       {profilePlayerId && (() => {
         const profilePlayer = players.find(p => p.id === profilePlayerId);
-        const profileStats = lineupsState === 'loaded'
-          ? aggregateTeamRecords(players, teamLineups, archivedRecord, statsBaseline).find(s => s.playerId === profilePlayerId)
+        const activePastSeason = seasonKey !== 'current'
+          ? ((pastSeasons || []).find((s) => String(s.id) === String(seasonKey)) ?? null)
           : null;
+        const seasonLabel = activePastSeason ? activePastSeason.label : '현재 시즌';
+        let profileStats;
+        if (activePastSeason) {
+          const snap = activePastSeason.finalStats?.[profilePlayerId];
+          profileStats = snap ? { ...snap, playerId: profilePlayerId } : null;
+        } else {
+          profileStats = lineupsState === 'loaded'
+            ? aggregateTeamRecords(players, teamLineups, archivedRecord, statsBaseline).find(s => s.playerId === profilePlayerId)
+            : null;
+        }
         return (
           <PlayerProfileModal
             player={profilePlayer}
             stats={profileStats}
-            statsLoading={lineupsState !== 'loaded'}
+            statsLoading={!activePastSeason && lineupsState !== 'loaded'}
+            seasonLabel={seasonLabel}
             onClose={() => setProfilePlayerId(null)}
           />
         );
@@ -650,6 +684,88 @@ function LineupsTab({ lineups, loading, navigate }) {
   );
 }
 
+function SeasonDropdown({ value, options, onChange }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleClick = (e) => {
+      if (ref.current && !ref.current.contains(e.target)) setOpen(false);
+    };
+    document.addEventListener('mousedown', handleClick);
+    return () => document.removeEventListener('mousedown', handleClick);
+  }, [open]);
+
+  const selected = options.find((o) => o.key === value) ?? options[0];
+
+  return (
+    <div ref={ref} style={{ position: 'relative', flex: 1 }}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        style={{
+          width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+          background: C.raised, border: `1px solid ${open ? C.borderMid : C.border}`,
+          borderRadius: 10, padding: '9px 12px',
+          fontSize: 13, fontWeight: 600, color: C.text, cursor: 'pointer',
+          transition: 'border-color 0.15s',
+        }}
+      >
+        <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+          {selected?.label}
+          <span style={{
+            fontSize: 10, fontWeight: 700,
+            background: C.accent, color: C.accentInk,
+            borderRadius: 99, padding: '1px 6px',
+          }}>
+            {selected?.matchCount}
+          </span>
+        </span>
+        <ChevronDown size={14} style={{ color: C.muted, flexShrink: 0, transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }} />
+      </button>
+
+      {open && (
+        <div style={{
+          position: 'absolute', top: 'calc(100% + 4px)', left: 0, right: 0,
+          background: C.surface, border: `1px solid ${C.borderMid}`,
+          borderRadius: 10, overflow: 'hidden', zIndex: 50,
+          boxShadow: '0 8px 24px rgba(0,0,0,0.3)',
+        }}>
+          {options.map((o) => {
+            const active = o.key === value;
+            return (
+              <button
+                key={o.key}
+                type="button"
+                onClick={() => { onChange(o.key); setOpen(false); }}
+                style={{
+                  width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                  background: active ? C.raised : 'transparent',
+                  border: 'none', padding: '11px 14px',
+                  fontSize: 13, fontWeight: active ? 700 : 500,
+                  color: active ? C.text : C.sub, cursor: 'pointer',
+                  textAlign: 'left',
+                }}
+              >
+                {o.label}
+                <span style={{
+                  fontSize: 10, fontWeight: 700,
+                  background: active ? C.accent : C.border,
+                  color: active ? C.accentInk : C.muted,
+                  borderRadius: 99, padding: '1px 6px',
+                }}>
+                  {o.matchCount}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 const STATS_SORT_TABS = [
   { key: 'goals', label: '골' },
   { key: 'assists', label: '도움' },
@@ -666,8 +782,7 @@ function sortStats(stats, sortBy) {
   return sorted;
 }
 
-function StatsTab({ teamId, players, lineups, archivedRecord, statsBaseline, loading, canEdit, matches, onAddMatch, onDeleteMatch, onUpdateMatch, onStartNewSeason, pastSeasons, onPlayerClick }) {
-  const [seasonKey, setSeasonKey] = useState('current');
+function StatsTab({ teamId, players, lineups, archivedRecord, statsBaseline, loading, canEdit, matches, onAddMatch, onDeleteMatch, onUpdateMatch, onStartNewSeason, onRenameSeason, pastSeasons, onPlayerClick, seasonKey, onSeasonChange }) {
   const [view, setView] = useState('players');
   const [sortBy, setSortBy] = useState('goals');
   const [expandedPlayerId, setExpandedPlayerId] = useState(null);
@@ -730,43 +845,33 @@ function StatsTab({ teamId, players, lineups, archivedRecord, statsBaseline, loa
 
   return (
     <div>
-      {/* 시즌 탭 — 과거 시즌이 하나라도 있을 때만 표시 */}
+      {/* 시즌 선택 드롭다운 — 과거 시즌이 하나라도 있을 때만 표시 */}
       {seasonTabs.length > 1 && (
-        <div style={{ display: 'flex', gap: 6, marginBottom: 16, overflowX: 'auto', paddingBottom: 4 }}>
-          {seasonTabs.map((t) => {
-            const active = seasonKey === t.key;
-            return (
-              <button
-                key={t.key}
-                onClick={() => {
-                  setSeasonKey(t.key);
-                  setView('players');
-                  setExpandedPlayerId(null);
-                  setDisplayOrder(null);
-                }}
-                style={{
-                  display: 'flex', alignItems: 'center', gap: 5,
-                  padding: '5px 12px', borderRadius: 99, flexShrink: 0,
-                  fontSize: 12, fontWeight: active ? 700 : 500,
-                  background: active ? C.raised : 'transparent',
-                  color: active ? C.text : C.sub,
-                  border: `1.5px solid ${active ? C.borderMid : C.border}`,
-                  cursor: 'pointer', transition: 'all 0.15s',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {t.label}
-                <span style={{
-                  fontSize: 10, fontWeight: 700,
-                  background: active ? C.accent : C.border,
-                  color: active ? C.accentInk : C.muted,
-                  borderRadius: 99, padding: '1px 6px',
-                }}>
-                  {t.matchCount}
-                </span>
-              </button>
-            );
-          })}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
+          <SeasonDropdown
+            value={seasonKey}
+            options={seasonTabs}
+            onChange={(key) => {
+              onSeasonChange(key);
+              setView('players');
+              setExpandedPlayerId(null);
+              setDisplayOrder(null);
+            }}
+          />
+          {canEdit && seasonKey !== 'current' && (
+            <button
+              type="button"
+              onClick={() => onRenameSeason?.(seasonKey)}
+              style={{
+                display: 'flex', alignItems: 'center',
+                background: 'transparent', border: `1px solid ${C.border}`,
+                borderRadius: 8, padding: '8px 10px',
+                color: C.muted, cursor: 'pointer', flexShrink: 0,
+              }}
+            >
+              <Pencil size={13} />
+            </button>
+          )}
         </div>
       )}
 
@@ -1341,7 +1446,7 @@ function AddMatchModal({ players, onSave, onClose, initialMatch }) {
   );
 }
 
-function PlayerProfileModal({ player, stats, statsLoading, onClose }) {
+function PlayerProfileModal({ player, stats, statsLoading, seasonLabel, onClose }) {
   if (!player) return null;
 
   const hasNumber = player.number && player.number !== '-';
@@ -1406,14 +1511,24 @@ function PlayerProfileModal({ player, stats, statsLoading, onClose }) {
         {/* 이름 · 포지션 */}
         <div style={{ textAlign: 'center' }}>
           <div style={{ fontSize: 22, fontWeight: 800, color: C.text, marginBottom: 8 }}>{player.name}</div>
-          {player.position && (
-            <span style={{
-              fontSize: 11, fontWeight: 700, padding: '3px 12px', borderRadius: 99,
-              background: POSITION_COLORS[player.position], color: '#fff',
-            }}>
-              {player.position}
-            </span>
-          )}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, flexWrap: 'wrap' }}>
+            {player.position && (
+              <span style={{
+                fontSize: 11, fontWeight: 700, padding: '3px 12px', borderRadius: 99,
+                background: POSITION_COLORS[player.position], color: '#fff',
+              }}>
+                {player.position}
+              </span>
+            )}
+            {seasonLabel && (
+              <span style={{
+                fontSize: 10, fontWeight: 600, padding: '3px 10px', borderRadius: 99,
+                background: C.raised, color: C.muted, border: `1px solid ${C.border}`,
+              }}>
+                {seasonLabel}
+              </span>
+            )}
+          </div>
         </div>
 
         {/* 기록 그리드 */}
@@ -1431,6 +1546,69 @@ function PlayerProfileModal({ player, stats, statsLoading, onClose }) {
               <div style={{ fontSize: 10, fontWeight: 600, color: C.muted, letterSpacing: '0.08em' }}>{item.label}</div>
             </div>
           ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function RenameSeasonModal({ initialLabel, onSave, onClose }) {
+  const [label, setLabel] = useState(initialLabel);
+
+  return (
+    <div
+      onClick={onClose}
+      style={{
+        position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)',
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        zIndex: 200, padding: '0 24px',
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          width: '100%', maxWidth: 360,
+          background: C.surface, borderRadius: 20, padding: '24px',
+        }}
+      >
+        <p style={{ fontSize: 16, fontWeight: 700, color: C.text, margin: '0 0 16px' }}>시즌 이름 수정</p>
+        <input
+          autoFocus
+          value={label}
+          onChange={(e) => setLabel(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && label.trim()) onSave(label.trim()); }}
+          style={{
+            width: '100%', boxSizing: 'border-box',
+            background: C.raised, border: `1px solid ${C.border}`, borderRadius: 10,
+            padding: '10px 12px', fontSize: 14, color: C.text, outline: 'none',
+            marginBottom: 16,
+          }}
+        />
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button
+            type="button"
+            onClick={onClose}
+            style={{
+              flex: 1, background: 'transparent', border: `1px solid ${C.border}`,
+              borderRadius: 12, padding: '12px', fontSize: 14, fontWeight: 700,
+              color: C.sub, cursor: 'pointer',
+            }}
+          >
+            취소
+          </button>
+          <button
+            type="button"
+            onClick={() => label.trim() && onSave(label.trim())}
+            disabled={!label.trim()}
+            style={{
+              flex: 1, background: C.accent, border: 'none',
+              borderRadius: 12, padding: '12px', fontSize: 14, fontWeight: 700,
+              color: C.accentInk, cursor: label.trim() ? 'pointer' : 'default',
+              opacity: label.trim() ? 1 : 0.5,
+            }}
+          >
+            저장
+          </button>
         </div>
       </div>
     </div>

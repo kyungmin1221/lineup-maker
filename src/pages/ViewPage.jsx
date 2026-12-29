@@ -17,7 +17,7 @@ import { ensureSignedIn } from '../firebase/auth';
 import { useToast } from '../hooks/useToast';
 import { trackEvent } from '../lib/analytics';
 import { C } from '../constants';
-import { share, getTossShareLink } from '@apps-in-toss/web-framework';
+import { Share } from '@apps-in-toss/web-framework';
 
 export default function ViewPage() {
   const { id } = useParams();
@@ -152,8 +152,8 @@ export default function ViewPage() {
           onShare={async () => {
             try {
               if (window.location.hostname.includes('tossmini.com')) {
-                const tossLink = await getTossShareLink(`intoss://lineupmaker/view/${id}`, 'https://lineup-maker-tau.vercel.app/og-image.png');
-                await share({ message: `${lineup.teamName} 라인업\n${tossLink}` });
+                const tossLink = await Share.createLink({ path: `intoss://lineupmaker/view/${id}`, ogImageUrl: 'https://lineup-maker-tau.vercel.app/og-image.png' });
+                await Share.sendMessage({ message: `${lineup.teamName} 라인업\n${tossLink}` });
               } else {
                 await navigator.clipboard.writeText(window.location.href);
                 showToast('링크가 복사됐어요!');

@@ -108,6 +108,16 @@ export async function startNewSeason(id, { label, finalStats, matchesSnapshot, n
   });
 }
 
+export async function renamePastSeason(teamId, seasonId, newLabel) {
+  const ref = doc(db, 'lockerRooms', teamId);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return;
+  const pastSeasons = (snap.data().pastSeasons || []).map(s =>
+    s.id === seasonId ? { ...s, label: newLabel } : s
+  );
+  await updateDoc(ref, { pastSeasons, updatedAt: serverTimestamp() });
+}
+
 // 실시간 구독 - unsubscribe 함수 반환
 export function subscribeToLockerRoom(id, callback) {
   const ref = doc(db, 'lockerRooms', id);

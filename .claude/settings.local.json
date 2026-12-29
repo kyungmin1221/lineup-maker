@@ -21,7 +21,16 @@
       "Bash(npx tsc *)",
       "mcp__ide__getDiagnostics",
       "Bash(git commit *)",
-      "Bash(node -e \"require\\('firebase/storage'\\)\")"
+      "Bash(node -e \"require\\('firebase/storage'\\)\")",
+      "Bash(npm show *)",
+      "Bash(python3 -c \"import sys,json; d=json.load\\(sys.stdin\\); print\\(json.dumps\\(list\\(d.get\\('exports',{}\\).keys\\(\\)\\), indent=2\\)\\)\")",
+      "Read(//private/tmp/**)",
+      "Bash(npm pack *)",
+      "Bash(tar -xzf apps-in-toss-web-framework-3.13.0.tgz)",
+      "Bash(node -e \"const pkg = require\\('/Users/kyungmin/kyungmin-prj/lineupMaker/node_modules/@apps-in-toss/web-framework/dist/index.js'\\); console.log\\(Object.keys\\(pkg\\).filter\\(k => k.toLowerCase\\(\\).includes\\('share'\\) || k === 'Share'\\)\\)\")",
+      "Bash(node --input-type=module -e \"import * as pkg from '/Users/kyungmin/kyungmin-prj/lineupMaker/node_modules/@apps-in-toss/web-framework/dist/index.js'; console.log\\(Object.keys\\(pkg\\)\\)\")",
+      "Bash(node *)",
+      "Bash(npx ait *)"
     ]
   }
 }

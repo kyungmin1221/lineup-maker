@@ -23,7 +23,7 @@ import { findMyLockerRooms, getLockerRoom } from '../firebase/lockerRoomService'
 import { ensureSignedIn } from '../firebase/auth';
 import { trackEvent } from '../lib/analytics';
 import { C, nextId } from '../constants';
-import { share, getTossShareLink } from '@apps-in-toss/web-framework';
+import { Share } from '@apps-in-toss/web-framework';
 
 const CACHE_KEY = 'lineup-maker:my-lineup-id';
 
@@ -221,8 +221,8 @@ function Editor({ id, initialData, isOwner, uid }) {
     try {
       const token = await getOrCreateEditToken(id);
       if (isTossApp) {
-        const tossLink = await getTossShareLink(`intoss://lineupmaker/edit/${id}?token=${token}`, 'https://lineup-maker-tau.vercel.app/og-image.png');
-        await share({ message: `${teamName} 라인업 편집\n${tossLink}` });
+        const tossLink = await Share.createLink({ path: `intoss://lineupmaker/edit/${id}?token=${token}`, ogImageUrl: 'https://lineup-maker-tau.vercel.app/og-image.png' });
+        await Share.sendMessage({ message: `${teamName} 라인업 편집\n${tossLink}` });
         trackEvent('share_edit_link', { method: 'toss' });
       } else {
         const webLink = `${window.location.origin}/edit/${id}?token=${token}`;
@@ -245,8 +245,8 @@ function Editor({ id, initialData, isOwner, uid }) {
       const currentShowOpponents = quarters[activeIdx]?.showOpponents ?? true;
       await updateLineup(id, { teamName, squad, quarters, showOpponents: currentShowOpponents });
       if (isTossApp) {
-        const tossLink = await getTossShareLink(`intoss://lineupmaker/view/${id}`, 'https://lineup-maker-tau.vercel.app/og-image.png');
-        await share({ message: `${teamName} 라인업\n${tossLink}` });
+        const tossLink = await Share.createLink({ path: `intoss://lineupmaker/view/${id}`, ogImageUrl: 'https://lineup-maker-tau.vercel.app/og-image.png' });
+        await Share.sendMessage({ message: `${teamName} 라인업\n${tossLink}` });
         trackEvent('share_lineup', { method: 'toss' });
       } else {
         const webLink = `${window.location.origin}/view/${id}`;
