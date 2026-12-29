@@ -674,7 +674,7 @@ function StatsTab({ teamId, players, lineups, archivedRecord, statsBaseline, loa
   const [displayOrder, setDisplayOrder] = useState(null); // 편집 중 sort 고정
 
   const activePastSeason = seasonKey !== 'current'
-    ? (pastSeasons || []).find((s) => s.id === seasonKey)
+    ? ((pastSeasons || []).find((s) => String(s.id) === String(seasonKey)) ?? null)
     : null;
 
   const ready = !loading && players.length > 0;
@@ -692,11 +692,18 @@ function StatsTab({ teamId, players, lineups, archivedRecord, statsBaseline, loa
     : null;
 
   const activeStats = activePastSeason ? pastStats : currentStats;
-  const activeMatches = activePastSeason ? (activePastSeason.matches || []) : matches;
+  const activeMatches = activePastSeason ? (activePastSeason.matches ?? []) : (matches ?? []);
+
+  // 경기 요약 계산 — activeMatches 기준
+  const totalMatches = activeMatches.length;
+  const matchWins = activeMatches.filter(m => Number(m.myScore) > Number(m.opponentScore)).length;
+  const matchDraws = activeMatches.filter(m => Number(m.myScore) === Number(m.opponentScore)).length;
+  const matchLosses = totalMatches - matchWins - matchDraws;
+  const matchWinRate = totalMatches > 0 ? Math.round((matchWins / totalMatches) * 100) : 0;
 
   const seasonTabs = [
-    { key: 'current', label: '현재 시즌' },
-    ...(pastSeasons || []).slice().reverse().map((s) => ({ key: s.id, label: s.label })),
+    { key: 'current', label: '현재 시즌', matchCount: (matches ?? []).length },
+    ...(pastSeasons || []).slice().reverse().map((s) => ({ key: s.id, label: s.label, matchCount: (s.matches || []).length })),
   ];
 
   const handleExpand = (playerId) => {
@@ -738,7 +745,8 @@ function StatsTab({ teamId, players, lineups, archivedRecord, statsBaseline, loa
                   setDisplayOrder(null);
                 }}
                 style={{
-                  padding: '5px 14px', borderRadius: 99, flexShrink: 0,
+                  display: 'flex', alignItems: 'center', gap: 5,
+                  padding: '5px 12px', borderRadius: 99, flexShrink: 0,
                   fontSize: 12, fontWeight: active ? 700 : 500,
                   background: active ? C.raised : 'transparent',
                   color: active ? C.text : C.sub,
@@ -748,23 +756,37 @@ function StatsTab({ teamId, players, lineups, archivedRecord, statsBaseline, loa
                 }}
               >
                 {t.label}
+                <span style={{
+                  fontSize: 10, fontWeight: 700,
+                  background: active ? C.accent : C.border,
+                  color: active ? C.accentInk : C.muted,
+                  borderRadius: 99, padding: '1px 6px',
+                }}>
+                  {t.matchCount}
+                </span>
               </button>
             );
           })}
         </div>
       )}
 
-      {/* 총 경기 수 */}
+      {/* 경기 요약 — 총/승/무/패/승률 */}
       <div style={{
-        display: 'flex', alignItems: 'center',
-        background: C.surface, border: `1px solid ${C.border}`,
-        borderRadius: 12, padding: '12px 16px', marginBottom: 16,
+        display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 1,
+        background: C.border, borderRadius: 12, overflow: 'hidden', marginBottom: 16,
       }}>
-        <span style={{ fontSize: 13, fontWeight: 600, color: C.sub }}>
-          총{' '}
-          <span style={{ fontSize: 15, fontWeight: 800, color: C.blueBright }}>{activeMatches.length}</span>
-          경기
-        </span>
+        {[
+          { label: '경기', value: totalMatches, color: C.text },
+          { label: '승', value: matchWins, color: '#2ecc71' },
+          { label: '무', value: matchDraws, color: C.sub },
+          { label: '패', value: matchLosses, color: '#e74c3c' },
+          { label: '승률', value: `${matchWinRate}%`, color: C.blueBright },
+        ].map(item => (
+          <div key={item.label} style={{ background: C.surface, padding: '12px 4px', textAlign: 'center' }}>
+            <div style={{ fontSize: 17, fontWeight: 800, color: item.color, marginBottom: 2 }}>{item.value}</div>
+            <div style={{ fontSize: 10, fontWeight: 600, color: C.muted, letterSpacing: '0.08em' }}>{item.label}</div>
+          </div>
+        ))}
       </div>
 
       {/* 서브탭 */}
@@ -1001,10 +1023,11 @@ function groupMatchesByMonth(matches) {
 }
 
 function MatchHistory({ players, matches, canEdit, onAddMatch, onDeleteMatch, onUpdateMatch }) {
-  const [openMonth, setOpenMonth] = useState(null);
+  const grouped = groupMatchesByMonth(matches);
+  // 마운트 시 가장 최근 월 자동 오픈
+  const [openMonth, setOpenMonth] = useState(() => grouped[0]?.[0] ?? null);
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingMatch, setEditingMatch] = useState(null);
-  const grouped = groupMatchesByMonth(matches);
   const playerName = (pid) => players.find((p) => p.id === pid)?.name || '알 수 없음';
 
   return (
@@ -1090,19 +1113,41 @@ function MatchRow({ match, playerName, canEdit, onEdit, onDelete }) {
   const assistEntries = Object.entries(match.assists || {}).filter(([, c]) => c > 0);
   const hasScorers = goalEntries.length > 0 || assistEntries.length > 0;
 
+  const myScore = Number(match.myScore);
+  const oppScore = Number(match.opponentScore);
+  const resultColor = myScore > oppScore ? '#2ecc71' : myScore < oppScore ? '#e74c3c' : C.sub;
+  const resultLabel = myScore > oppScore ? '승' : myScore < oppScore ? '패' : '무';
+
   return (
-    <div style={{ background: C.raised, borderRadius: 10, padding: '10px 12px' }}>
+    <div style={{ background: C.raised, borderRadius: 10, overflow: 'hidden' }}>
       <div
         onClick={() => hasScorers && setExpanded((v) => !v)}
-        style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: hasScorers ? 'pointer' : 'default' }}
+        style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 12px', cursor: hasScorers ? 'pointer' : 'default' }}
       >
-        <span style={{ fontSize: 11, color: C.muted, flexShrink: 0 }}>{match.date || '-'}</span>
+        <span style={{
+          fontSize: 11, fontWeight: 700, color: resultColor,
+          background: `${resultColor}18`, border: `1px solid ${resultColor}40`,
+          borderRadius: 6, padding: '2px 6px', flexShrink: 0,
+        }}>
+          {resultLabel}
+        </span>
         <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, color: C.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           vs {match.opponentName || '상대팀'}
         </span>
+        <span style={{ fontSize: 11, color: C.muted, flexShrink: 0 }}>{match.date || '-'}</span>
         <span style={{ fontSize: 14, fontWeight: 800, color: C.blueBright, flexShrink: 0 }}>
           {match.myScore} : {match.opponentScore}
         </span>
+        {hasScorers && (
+          <ChevronDown
+            size={14}
+            style={{
+              flexShrink: 0, color: C.muted,
+              transform: expanded ? 'rotate(180deg)' : 'rotate(0deg)',
+              transition: 'transform 0.15s',
+            }}
+          />
+        )}
         {canEdit && (
           <>
             <button
@@ -1124,6 +1169,16 @@ function MatchRow({ match, playerName, canEdit, onEdit, onDelete }) {
           </>
         )}
       </div>
+      {hasScorers && !expanded && (
+        <div style={{
+          padding: '0 12px 8px',
+          fontSize: 11, color: C.muted,
+          display: 'flex', alignItems: 'center', gap: 4,
+        }}>
+          <ChevronDown size={11} style={{ opacity: 0.5 }} />
+          <span>탭하면 득점 기록을 볼 수 있어요</span>
+        </div>
+      )}
       {expanded && hasScorers && (
         <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: 4 }}>
           {goalEntries.map(([pid, c]) => (
@@ -1217,18 +1272,24 @@ function AddMatchModal({ players, onSave, onClose, initialMatch }) {
             placeholder="상대팀 이름"
             style={inputStyle}
           />
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <input
-              type="number" min="0" value={myScore}
-              onChange={(e) => setMyScore(e.target.value)}
-              style={{ ...inputStyle, textAlign: 'center' }}
-            />
-            <span style={{ color: C.muted, fontWeight: 700 }}>:</span>
-            <input
-              type="number" min="0" value={opponentScore}
-              onChange={(e) => setOpponentScore(e.target.value)}
-              style={{ ...inputStyle, textAlign: 'center' }}
-            />
+          <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8 }}>
+            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 5 }}>
+              <span style={{ fontSize: 11, fontWeight: 700, color: C.blueBright, letterSpacing: '0.05em' }}>우리팀</span>
+              <input
+                type="number" min="0" value={myScore}
+                onChange={(e) => setMyScore(e.target.value)}
+                style={{ ...inputStyle, textAlign: 'center', fontSize: 20, fontWeight: 800, padding: '10px 8px' }}
+              />
+            </div>
+            <span style={{ color: C.muted, fontWeight: 700, fontSize: 20, paddingBottom: 10, flexShrink: 0 }}>:</span>
+            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 5 }}>
+              <span style={{ fontSize: 11, fontWeight: 700, color: C.muted, letterSpacing: '0.05em' }}>상대팀</span>
+              <input
+                type="number" min="0" value={opponentScore}
+                onChange={(e) => setOpponentScore(e.target.value)}
+                style={{ ...inputStyle, textAlign: 'center', fontSize: 20, fontWeight: 800, padding: '10px 8px' }}
+              />
+            </div>
           </div>
         </div>
 
