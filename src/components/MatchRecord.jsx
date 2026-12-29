@@ -196,9 +196,20 @@ export default function MatchRecord({ squad, record, onSetAttendance, onSetGoals
                 )}
 
                 {readOnly ? (
-                  <span style={{ fontSize: 12, color: C.sub, flexShrink: 0 }}>
-                    {goalCount}골 · {assistCount}도움
-                  </span>
+                  <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
+                    <span style={{
+                      fontSize: 11, fontWeight: 700,
+                      padding: '2px 8px', borderRadius: 99,
+                      background: `${C.blueBright}20`, color: C.blueBright,
+                      border: `1px solid ${C.blueBright}45`,
+                    }}>⚽ {goalCount}</span>
+                    <span style={{
+                      fontSize: 11, fontWeight: 700,
+                      padding: '2px 8px', borderRadius: 99,
+                      background: `${C.blueLight}15`, color: C.blueLight,
+                      border: `1px solid ${C.blueLight}38`,
+                    }}>🅰️ {assistCount}</span>
+                  </div>
                 ) : (
                   <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexShrink: 0 }}>
                     <Stepper label="골" count={goalCount} onChange={(d) => onSetGoals(p.id, d)} color={C.blueBright} />

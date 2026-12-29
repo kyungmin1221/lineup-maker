@@ -8,7 +8,6 @@ import AnimBar from '../components/AnimBar';
 import ScenarioTabs from '../components/ScenarioTabs';
 import Bench from '../components/Bench';
 import Comments from '../components/Comments';
-import MatchRecord from '../components/MatchRecord';
 import Toast from '../components/Toast';
 import { useLineup } from '../hooks/useLineup';
 import { useToast } from '../hooks/useToast';
@@ -161,7 +160,7 @@ function Editor({ id, initialData, isOwner, uid }) {
 
   const {
     teamName, setTeamName,
-    record, setAttendance, setGoals, setAssists, setMvp,
+    record,
     squad, quarters, activeIdx, setActiveIdx,
     phase, setPhase,
     scenarios, activeScenarioIdx, switchScenario,
@@ -406,25 +405,6 @@ function Editor({ id, initialData, isOwner, uid }) {
         <Bench
           bench={bench} onAddToPitch={addToPitch}
           onDeleteFromSquad={deleteFromSquad} onAddPlayer={addPlayer} readOnly={false}
-        />
-
-        <div style={{ margin: '20px 24px 0', height: 1, background: C.border }} />
-
-        <MatchRecord
-          squad={squad}
-          record={{
-            attendance: record.attendance,
-            mvpPlayerId: record.mvpPlayerId,
-            goals: (quarter.record || {}).goals || {},
-            assists: (quarter.record || {}).assists || {},
-          }}
-          onSetAttendance={setAttendance}
-          onSetGoals={setGoals}
-          onSetAssists={setAssists}
-          onSetMvp={setMvp}
-          quarterLabel={quarter.label.replace('쿼터', '쿼')}
-          isFirstQuarter={activeIdx === 0}
-          readOnly={false}
         />
 
         <div style={{ margin: '20px 24px 0', height: 1, background: C.border }} />

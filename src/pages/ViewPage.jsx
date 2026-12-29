@@ -7,7 +7,6 @@ import AnimBar from '../components/AnimBar';
 import ScenarioTabs from '../components/ScenarioTabs';
 import Bench from '../components/Bench';
 import Comments from '../components/Comments';
-import MatchRecord from '../components/MatchRecord';
 import Toast from '../components/Toast';
 import {
   subscribeToLineup,
@@ -229,26 +228,6 @@ export default function ViewPage() {
         <div style={{ height: 1, background: C.border, margin: '20px 24px 0' }} />
 
         <Bench bench={bench} readOnly />
-
-        <div style={{ height: 1, background: C.border, margin: '20px 24px 0' }} />
-
-        <MatchRecord
-          squad={lineup.squad}
-          record={(() => {
-            const r = lineup.record || {};
-            const activeQ = (lineup.quarters || [])[activeIdx] || {};
-            const hasQRecord = !!activeQ.record;
-            return {
-              attendance: r.attendance || {},
-              mvpPlayerId: r.mvpPlayerId ?? null,
-              goals: hasQRecord ? (activeQ.record.goals || {}) : (r.goals || {}),
-              assists: hasQRecord ? (activeQ.record.assists || {}) : (r.assists || {}),
-            };
-          })()}
-          quarterLabel={(lineup.quarters?.[activeIdx]?.label || '').replace('쿼터', '쿼') || undefined}
-          isFirstQuarter={activeIdx === 0}
-          readOnly
-        />
 
         <div style={{ height: 1, background: C.border, margin: '20px 24px 0' }} />
 
