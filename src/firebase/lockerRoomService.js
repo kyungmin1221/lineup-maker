@@ -70,6 +70,14 @@ export async function deleteMatch(id, matchId) {
   await updateDoc(ref, { matches, updatedAt: serverTimestamp() });
 }
 
+export async function updateMatch(id, match) {
+  const ref = doc(db, 'lockerRooms', id);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return;
+  const matches = (snap.data().matches || []).map((m) => m.id === match.id ? match : m);
+  await updateDoc(ref, { matches, updatedAt: serverTimestamp() });
+}
+
 // 실시간 구독 - unsubscribe 함수 반환
 export function subscribeToLockerRoom(id, callback) {
   const ref = doc(db, 'lockerRooms', id);

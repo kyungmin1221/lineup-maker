@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Plus, X, Check, ArrowRight, Share2, ChevronDown, Pencil } from 'lucide-react';
 import { C, nextId } from '../constants';
-import { subscribeToLockerRoom, updateLockerRoom, joinLockerRoom, addMatch, deleteMatch } from '../firebase/lockerRoomService';
+import { subscribeToLockerRoom, updateLockerRoom, joinLockerRoom, addMatch, deleteMatch, updateMatch } from '../firebase/lockerRoomService';
 import { subscribeToTeamLineups } from '../firebase/lineupService';
 import { aggregateTeamRecords, adjustArchivedStat } from '../lib/teamStats';
 import { ensureSignedIn } from '../firebase/auth';
@@ -119,6 +119,15 @@ export default function LockerRoomPage() {
     } catch (err) {
       console.error(err);
       showToast('삭제에 실패했습니다.');
+    }
+  };
+
+  const handleUpdateMatch = async (match) => {
+    try {
+      await updateMatch(id, match);
+    } catch (err) {
+      console.error(err);
+      showToast('경기 기록 수정에 실패했습니다.');
     }
   };
 
@@ -495,6 +504,7 @@ export default function LockerRoomPage() {
             matches={matches}
             onAddMatch={handleAddMatch}
             onDeleteMatch={handleDeleteMatch}
+            onUpdateMatch={handleUpdateMatch}
             onResetSeason={handleResetSeason}
           />
         )}
@@ -558,7 +568,7 @@ function sortStats(stats, sortBy) {
   return sorted;
 }
 
-function StatsTab({ teamId, players, lineups, archivedRecord, statsBaseline, loading, canEdit, matches, onAddMatch, onDeleteMatch, onResetSeason }) {
+function StatsTab({ teamId, players, lineups, archivedRecord, statsBaseline, loading, canEdit, matches, onAddMatch, onDeleteMatch, onUpdateMatch, onResetSeason }) {
   // 경기 기록이 쌓일수록 선수 기록을 보려고 계속 스크롤해야 하는 걸 막기 위해
   // "선수 기록"과 "시즌 전적"을 같은 화면에 다 펼치지 않고 서브탭으로 분리
   const [view, setView] = useState('players');
@@ -619,6 +629,7 @@ function StatsTab({ teamId, players, lineups, archivedRecord, statsBaseline, loa
           canEdit={canEdit}
           onAddMatch={onAddMatch}
           onDeleteMatch={onDeleteMatch}
+          onUpdateMatch={onUpdateMatch}
         />
       )}
 
@@ -783,9 +794,10 @@ function groupMatchesByMonth(matches) {
     ]);
 }
 
-function MatchHistory({ players, matches, canEdit, onAddMatch, onDeleteMatch }) {
+function MatchHistory({ players, matches, canEdit, onAddMatch, onDeleteMatch, onUpdateMatch }) {
   const [openMonth, setOpenMonth] = useState(null);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [editingMatch, setEditingMatch] = useState(null);
   const grouped = groupMatchesByMonth(matches);
   const playerName = (pid) => players.find((p) => p.id === pid)?.name || '알 수 없음';
 
@@ -837,7 +849,7 @@ function MatchHistory({ players, matches, canEdit, onAddMatch, onDeleteMatch }) 
                 {open && (
                   <div style={{ borderTop: `1px solid ${C.border}`, padding: '4px 12px 12px', display: 'flex', flexDirection: 'column', gap: 6 }}>
                     {items.map((m) => (
-                      <MatchRow key={m.id} match={m} playerName={playerName} canEdit={canEdit} onDelete={() => onDeleteMatch(m.id)} />
+                      <MatchRow key={m.id} match={m} playerName={playerName} canEdit={canEdit} onEdit={() => setEditingMatch(m)} onDelete={() => onDeleteMatch(m.id)} />
                     ))}
                   </div>
                 )}
@@ -854,11 +866,19 @@ function MatchHistory({ players, matches, canEdit, onAddMatch, onDeleteMatch }) 
           onClose={() => setShowAddModal(false)}
         />
       )}
+      {editingMatch && (
+        <AddMatchModal
+          players={players}
+          initialMatch={editingMatch}
+          onSave={(match) => { onUpdateMatch(match); setEditingMatch(null); }}
+          onClose={() => setEditingMatch(null)}
+        />
+      )}
     </div>
   );
 }
 
-function MatchRow({ match, playerName, canEdit, onDelete }) {
+function MatchRow({ match, playerName, canEdit, onEdit, onDelete }) {
   const [expanded, setExpanded] = useState(false);
   const goalEntries = Object.entries(match.goals || {}).filter(([, c]) => c > 0);
   const assistEntries = Object.entries(match.assists || {}).filter(([, c]) => c > 0);
@@ -878,34 +898,62 @@ function MatchRow({ match, playerName, canEdit, onDelete }) {
           {match.myScore} : {match.opponentScore}
         </span>
         {canEdit && (
-          <button
-            type="button"
-            onClick={(e) => { e.stopPropagation(); onDelete(); }}
-            aria-label="경기 기록 삭제"
-            style={{ display: 'flex', background: 'none', border: 'none', color: C.muted, cursor: 'pointer', padding: 2, flexShrink: 0 }}
-          >
-            <X size={13} />
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); onEdit(); }}
+              aria-label="경기 기록 수정"
+              style={{ display: 'flex', background: 'none', border: 'none', color: C.muted, cursor: 'pointer', padding: 2, flexShrink: 0 }}
+            >
+              <Pencil size={13} />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); onDelete(); }}
+              aria-label="경기 기록 삭제"
+              style={{ display: 'flex', background: 'none', border: 'none', color: C.muted, cursor: 'pointer', padding: 2, flexShrink: 0 }}
+            >
+              <X size={13} />
+            </button>
+          </>
         )}
       </div>
       {expanded && hasScorers && (
-        <div style={{ marginTop: 6, fontSize: 11, color: C.sub, lineHeight: 1.6 }}>
-          {goalEntries.map(([pid, c]) => `${playerName(pid)} ${c}골`).join(' · ')}
-          {goalEntries.length > 0 && assistEntries.length > 0 && ' · '}
-          {assistEntries.map(([pid, c]) => `${playerName(pid)} ${c}도움`).join(' · ')}
+        <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+          {goalEntries.map(([pid, c]) => (
+            <span key={`g-${pid}`} style={{
+              fontSize: 11, fontWeight: 700,
+              padding: '3px 9px', borderRadius: 99,
+              background: `${C.blueBright}18`, color: C.blueBright,
+              border: `1px solid ${C.blueBright}40`,
+            }}>
+              ⚽ {playerName(pid)}{c > 1 ? ` ×${c}` : ''}
+            </span>
+          ))}
+          {assistEntries.map(([pid, c]) => (
+            <span key={`a-${pid}`} style={{
+              fontSize: 11, fontWeight: 700,
+              padding: '3px 9px', borderRadius: 99,
+              background: `${C.blueLight}12`, color: C.blueLight,
+              border: `1px solid ${C.blueLight}35`,
+            }}>
+              🅰️ {playerName(pid)}{c > 1 ? ` ×${c}` : ''}
+            </span>
+          ))}
         </div>
       )}
     </div>
   );
 }
 
-function AddMatchModal({ players, onSave, onClose }) {
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [opponentName, setOpponentName] = useState('');
-  const [myScore, setMyScore] = useState('0');
-  const [opponentScore, setOpponentScore] = useState('0');
-  const [goals, setGoals] = useState({});
-  const [assists, setAssists] = useState({});
+function AddMatchModal({ players, onSave, onClose, initialMatch }) {
+  const isEdit = !!initialMatch;
+  const [date, setDate] = useState(() => initialMatch?.date ?? new Date().toISOString().slice(0, 10));
+  const [opponentName, setOpponentName] = useState(initialMatch?.opponentName ?? '');
+  const [myScore, setMyScore] = useState(String(initialMatch?.myScore ?? '0'));
+  const [opponentScore, setOpponentScore] = useState(String(initialMatch?.opponentScore ?? '0'));
+  const [goals, setGoals] = useState(initialMatch?.goals ?? {});
+  const [assists, setAssists] = useState(initialMatch?.assists ?? {});
 
   const handleGoalChange = (pid, delta) => {
     setGoals((prev) => ({ ...prev, [pid]: Math.max(0, (prev[pid] || 0) + delta) }));
@@ -917,20 +965,21 @@ function AddMatchModal({ players, onSave, onClose }) {
   const handleSubmit = () => {
     if (!opponentName.trim()) return;
     onSave({
-      id: nextId(),
+      id: isEdit ? initialMatch.id : nextId(),
       date,
       opponentName: opponentName.trim(),
       myScore: Math.max(0, Number(myScore) || 0),
       opponentScore: Math.max(0, Number(opponentScore) || 0),
       goals,
       assists,
-      createdAt: Date.now(),
+      createdAt: isEdit ? initialMatch.createdAt : Date.now(),
     });
   };
 
   const inputStyle = {
     background: C.raised, border: `1px solid ${C.border}`, borderRadius: 10,
-    padding: '10px 12px', fontSize: 14, color: C.text, outline: 'none', width: '100%',
+    padding: '10px 12px', fontSize: 14, color: C.text, outline: 'none',
+    width: '100%', boxSizing: 'border-box', WebkitAppearance: 'none',
   };
 
   return (
@@ -940,6 +989,7 @@ function AddMatchModal({ players, onSave, onClose }) {
         position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
         zIndex: 200, padding: '0 24px',
+        overscrollBehavior: 'none',
       }}
     >
       <div
@@ -947,9 +997,11 @@ function AddMatchModal({ players, onSave, onClose }) {
         style={{
           width: '100%', maxWidth: 400, maxHeight: '85vh', overflowY: 'auto',
           background: C.surface, borderRadius: 20, padding: '24px',
+          overscrollBehavior: 'contain',
+          WebkitOverflowScrolling: 'touch',
         }}
       >
-        <p style={{ fontSize: 16, fontWeight: 700, color: C.text, margin: '0 0 16px' }}>경기 기록 추가</p>
+        <p style={{ fontSize: 16, fontWeight: 700, color: C.text, margin: '0 0 16px' }}>{isEdit ? '경기 기록 수정' : '경기 기록 추가'}</p>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 16 }}>
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} style={inputStyle} />
@@ -1014,7 +1066,7 @@ function AddMatchModal({ players, onSave, onClose }) {
               opacity: opponentName.trim() ? 1 : 0.5,
             }}
           >
-            저장
+            {isEdit ? '수정' : '저장'}
           </button>
         </div>
       </div>
