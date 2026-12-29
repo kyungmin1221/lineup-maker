@@ -3,7 +3,8 @@ import {
   collection, query, where, or, getDocs, onSnapshot, arrayUnion,
   serverTimestamp,
 } from 'firebase/firestore';
-import { db } from './config';
+import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { db, storage } from './config';
 import { buildArchiveDelta, mergeArchivedRecord } from '../lib/teamStats';
 
 function generateId() {
@@ -76,6 +77,13 @@ export async function updateMatch(id, match) {
   if (!snap.exists()) return;
   const matches = (snap.data().matches || []).map((m) => m.id === match.id ? match : m);
   await updateDoc(ref, { matches, updatedAt: serverTimestamp() });
+}
+
+// 선수 프로필 사진을 Storage에 업로드하고 download URL 반환
+export async function uploadPlayerPhoto(teamId, playerId, blob) {
+  const storageRef = ref(storage, `players/${teamId}/${playerId}`);
+  await uploadBytes(storageRef, blob, { contentType: 'image/jpeg' });
+  return getDownloadURL(storageRef);
 }
 
 // 현재 시즌을 pastSeasons에 보관하고 새 시즌을 시작

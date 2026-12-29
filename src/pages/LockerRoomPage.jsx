@@ -11,6 +11,18 @@ import Toast from '../components/Toast';
 import { share, getTossShareLink } from '@apps-in-toss/web-framework';
 import { Stepper } from '../components/MatchRecord';
 
+const POSITION_COLORS = { GK: '#f59e0b', DF: '#3b82f6', MF: '#10b981', ST: '#ef4444' };
+const POSITIONS = ['GK', 'DF', 'MF', 'ST'];
+
+function sortPlayersByNumber(players) {
+  return [...players].sort((a, b) => {
+    const na = (a.number && a.number !== '-') ? parseInt(a.number, 10) : Infinity;
+    const nb = (b.number && b.number !== '-') ? parseInt(b.number, 10) : Infinity;
+    return na - nb;
+  });
+}
+
+
 const TABS = [
   { key: 'players', label: '선수단' },
   { key: 'lineups', label: '라인업' },
@@ -35,6 +47,7 @@ export default function LockerRoomPage() {
   const [editingId, setEditingId] = useState(null);
   const [editName, setEditName] = useState('');
   const [editNumber, setEditNumber] = useState('');
+  const [editPosition, setEditPosition] = useState('');
   const [newName, setNewName] = useState('');
   const [newNumber, setNewNumber] = useState('');
   const { toast, showToast } = useToast();
@@ -49,7 +62,8 @@ export default function LockerRoomPage() {
   );
   const [teamLineups, setTeamLineups] = useState([]);
   const [lineupsState, setLineupsState] = useState('idle'); // 'idle' | 'loading' | 'loaded'
-  const needsLineups = tab !== 'players';
+  const [profilePlayerId, setProfilePlayerId] = useState(null);
+  const needsLineups = tab !== 'players' || !!profilePlayerId;
 
   // 로그인(익명) 식별 — 합류 여부·삭제 권한 판단에 사용
   useEffect(() => {
@@ -211,11 +225,13 @@ export default function LockerRoomPage() {
     }
   };
 
+  const canEdit = !!uid && (uid === ownerId || memberIds.includes(uid));
+
   const handleAddPlayer = () => {
     if (!newName.trim()) return;
     setPlayers(prev => [
       ...prev,
-      { id: nextId(), name: newName.trim(), number: newNumber.trim() || '-' },
+      { id: nextId(), name: newName.trim(), number: newNumber.trim() || '-', position: '' },
     ]);
     setNewName('');
     setNewNumber('');
@@ -229,13 +245,14 @@ export default function LockerRoomPage() {
     setEditingId(p.id);
     setEditName(p.name);
     setEditNumber(p.number === '-' ? '' : p.number);
+    setEditPosition(p.position || '');
   };
 
   const handleEditDone = () => {
     if (!editName.trim()) return;
     setPlayers(prev => prev.map(p =>
       p.id === editingId
-        ? { ...p, name: editName.trim(), number: editNumber.trim() || '-' }
+        ? { ...p, name: editName.trim(), number: editNumber.trim() || '-', position: editPosition }
         : p
     ));
     setEditingId(null);
@@ -374,76 +391,127 @@ export default function LockerRoomPage() {
           {players.length > 0 && <span style={{ color: C.blueBright }}>{players.length}명</span>}
         </p>
 
-        {/* 선수 목록 */}
+        {/* 선수 목록 — 번호 오름차순 */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
           {players.length === 0 && (
             <p style={{ fontSize: 13, color: C.muted, margin: 0 }}>아직 선수가 없어요. 아래에서 추가하세요.</p>
           )}
-          {players.map(p =>
+          {sortPlayersByNumber(players).map(p =>
             editingId === p.id ? (
               <div
                 key={p.id}
                 style={{
-                  display: 'flex', alignItems: 'center', gap: 8,
                   background: C.surface, border: `1px solid ${C.accent}`,
-                  borderRadius: 12, padding: '8px 12px',
+                  borderRadius: 12, padding: '10px 12px',
+                  display: 'flex', flexDirection: 'column', gap: 8,
                 }}
               >
-                <input
-                  value={editNumber}
-                  onChange={e => setEditNumber(e.target.value)}
-                  placeholder="#"
-                  style={{
-                    width: 36, background: 'transparent', border: 'none', outline: 'none',
-                    fontSize: 13, fontWeight: 700, color: C.blueBright, textAlign: 'center',
-                  }}
-                />
-                <div style={{ width: 1, height: 18, background: C.borderMid, flexShrink: 0 }} />
-                <input
-                  autoFocus
-                  value={editName}
-                  onChange={e => setEditName(e.target.value)}
-                  onKeyDown={e => e.key === 'Enter' && handleEditDone()}
-                  style={{
-                    flex: 1, background: 'transparent', border: 'none', outline: 'none',
-                    fontSize: 14, color: C.text,
-                  }}
-                />
-                <button onClick={handleEditDone} style={{ background: 'none', border: 'none', color: C.blueBright, cursor: 'pointer', display: 'flex', padding: 4 }}>
-                  <Check size={16} />
-                </button>
-                <button onClick={() => setEditingId(null)} style={{ background: 'none', border: 'none', color: C.muted, cursor: 'pointer', display: 'flex', padding: 4 }}>
-                  <X size={16} />
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <input
+                    value={editNumber}
+                    onChange={e => setEditNumber(e.target.value)}
+                    placeholder="#"
+                    style={{
+                      width: 36, background: 'transparent', border: 'none', outline: 'none',
+                      fontSize: 13, fontWeight: 700, color: C.blueBright, textAlign: 'center',
+                    }}
+                  />
+                  <div style={{ width: 1, height: 18, background: C.borderMid, flexShrink: 0 }} />
+                  <input
+                    autoFocus
+                    value={editName}
+                    onChange={e => setEditName(e.target.value)}
+                    onKeyDown={e => e.key === 'Enter' && handleEditDone()}
+                    style={{
+                      flex: 1, background: 'transparent', border: 'none', outline: 'none',
+                      fontSize: 14, color: C.text,
+                    }}
+                  />
+                  <button onClick={handleEditDone} style={{ background: 'none', border: 'none', color: C.blueBright, cursor: 'pointer', display: 'flex', padding: 4 }}>
+                    <Check size={16} />
+                  </button>
+                  <button onClick={() => setEditingId(null)} style={{ background: 'none', border: 'none', color: C.muted, cursor: 'pointer', display: 'flex', padding: 4 }}>
+                    <X size={16} />
+                  </button>
+                </div>
+                {/* 포지션 선택 — 관리자만 */}
+                {canEdit && (
+                  <div style={{ display: 'flex', gap: 5, paddingLeft: 2 }}>
+                    {POSITIONS.map(pos => (
+                      <button
+                        key={pos}
+                        onClick={() => setEditPosition(editPosition === pos ? '' : pos)}
+                        style={{
+                          padding: '3px 11px', borderRadius: 99, fontSize: 11, fontWeight: 700,
+                          background: editPosition === pos ? POSITION_COLORS[pos] : 'transparent',
+                          color: editPosition === pos ? '#fff' : C.muted,
+                          border: `1px solid ${editPosition === pos ? POSITION_COLORS[pos] : C.border}`,
+                          cursor: 'pointer', transition: 'all 0.12s',
+                        }}
+                      >
+                        {pos}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             ) : (
               <div
                 key={p.id}
-                onClick={() => handleEditStart(p)}
                 style={{
                   display: 'flex', alignItems: 'center', gap: 12,
                   background: C.surface, border: `1px solid ${C.border}`,
                   borderRadius: 12, padding: '12px 16px',
-                  cursor: 'pointer', transition: 'border-color 0.15s',
+                  transition: 'border-color 0.15s',
                 }}
-                onMouseEnter={e => e.currentTarget.style.borderColor = C.borderMid}
-                onMouseLeave={e => e.currentTarget.style.borderColor = C.border}
+                onMouseEnter={e => (e.currentTarget.style.borderColor = C.borderMid)}
+                onMouseLeave={e => (e.currentTarget.style.borderColor = C.border)}
               >
-                <span style={{
-                  width: 32, height: 32, borderRadius: 8,
-                  background: C.raised, flexShrink: 0,
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  fontSize: 12, fontWeight: 700, color: C.blueLight,
-                }}>
-                  {p.number || '-'}
-                </span>
-                <span style={{ flex: 1, fontSize: 15, fontWeight: 600, color: C.text }}>{p.name}</span>
                 <button
-                  onClick={e => { e.stopPropagation(); handleDeletePlayer(p.id); }}
-                  style={{ background: 'none', border: 'none', color: C.muted, cursor: 'pointer', display: 'flex', padding: 4 }}
+                  onClick={() => setProfilePlayerId(p.id)}
+                  style={{
+                    width: 36, height: 36, borderRadius: 10, flexShrink: 0,
+                    background: `linear-gradient(135deg, ${C.blue} 0%, ${C.blueLight} 100%)`,
+                    border: 'none', cursor: 'pointer', padding: 0,
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    fontSize: 13, fontWeight: 800, color: '#fff',
+                  }}
                 >
-                  <X size={14} />
+                  {p.number && p.number !== '-' ? p.number : '?'}
                 </button>
+                <span
+                  onClick={() => setProfilePlayerId(p.id)}
+                  style={{ flex: 1, fontSize: 15, fontWeight: 600, color: C.text, cursor: 'pointer' }}
+                >
+                  {p.name}
+                </span>
+                {p.position && (
+                  <span style={{
+                    fontSize: 10, fontWeight: 700,
+                    padding: '2px 8px', borderRadius: 99,
+                    background: POSITION_COLORS[p.position],
+                    color: '#fff', flexShrink: 0,
+                  }}>
+                    {p.position}
+                  </span>
+                )}
+                {canEdit && (
+                  <button
+                    onClick={() => handleEditStart(p)}
+                    style={{ background: 'none', border: 'none', color: C.muted, cursor: 'pointer', display: 'flex', padding: 4 }}
+                    title="선수 정보 수정"
+                  >
+                    <Pencil size={13} />
+                  </button>
+                )}
+                {canEdit && (
+                  <button
+                    onClick={() => handleDeletePlayer(p.id)}
+                    style={{ background: 'none', border: 'none', color: C.muted, cursor: 'pointer', display: 'flex', padding: 4 }}
+                  >
+                    <X size={14} />
+                  </button>
+                )}
               </div>
             )
           )}
@@ -512,6 +580,7 @@ export default function LockerRoomPage() {
             onDeleteMatch={handleDeleteMatch}
             onUpdateMatch={handleUpdateMatch}
             onStartNewSeason={() => setShowNewSeasonModal(true)}
+            onPlayerClick={(pid) => setProfilePlayerId(pid)}
           />
         )}
       </div>
@@ -524,6 +593,21 @@ export default function LockerRoomPage() {
           onClose={() => setShowNewSeasonModal(false)}
         />
       )}
+
+      {profilePlayerId && (() => {
+        const profilePlayer = players.find(p => p.id === profilePlayerId);
+        const profileStats = lineupsState === 'loaded'
+          ? aggregateTeamRecords(players, teamLineups, archivedRecord, statsBaseline).find(s => s.playerId === profilePlayerId)
+          : null;
+        return (
+          <PlayerProfileModal
+            player={profilePlayer}
+            stats={profileStats}
+            statsLoading={lineupsState !== 'loaded'}
+            onClose={() => setProfilePlayerId(null)}
+          />
+        );
+      })()}
     </div>
   );
 }
@@ -582,7 +666,7 @@ function sortStats(stats, sortBy) {
   return sorted;
 }
 
-function StatsTab({ teamId, players, lineups, archivedRecord, statsBaseline, loading, canEdit, matches, onAddMatch, onDeleteMatch, onUpdateMatch, onStartNewSeason, pastSeasons }) {
+function StatsTab({ teamId, players, lineups, archivedRecord, statsBaseline, loading, canEdit, matches, onAddMatch, onDeleteMatch, onUpdateMatch, onStartNewSeason, pastSeasons, onPlayerClick }) {
   const [seasonKey, setSeasonKey] = useState('current');
   const [view, setView] = useState('players');
   const [sortBy, setSortBy] = useState('goals');
@@ -784,9 +868,15 @@ function StatsTab({ teamId, players, lineups, archivedRecord, statsBaseline, loa
                 }}>
                   {s.number || '-'}
                 </span>
-                <span style={{ flex: 1, minWidth: 0, fontSize: 15, fontWeight: 600, color: C.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <span
+                  onClick={() => onPlayerClick?.(s.playerId)}
+                  style={{ flex: 1, minWidth: 0, fontSize: 15, fontWeight: 600, color: C.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer' }}
+                >
                   {s.name}
                 </span>
+                {(() => { const pos = players.find(p => p.id === s.playerId)?.position; return pos ? (
+                  <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 8px', borderRadius: 99, background: POSITION_COLORS[pos], color: '#fff', flexShrink: 0 }}>{pos}</span>
+                ) : null; })()}
                 <span style={{ fontSize: 13, fontWeight: 700, color: C.blueBright, flexShrink: 0, minWidth: 44, textAlign: 'right' }}>
                   {highlight(s)}
                 </span>
@@ -1184,6 +1274,102 @@ function AddMatchModal({ players, onSave, onClose, initialMatch }) {
           >
             {isEdit ? '수정' : '저장'}
           </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PlayerProfileModal({ player, stats, statsLoading, onClose }) {
+  if (!player) return null;
+
+  const hasNumber = player.number && player.number !== '-';
+
+  const statItems = [
+    { label: '골', value: stats?.goals ?? '-' },
+    { label: '도움', value: stats?.assists ?? '-' },
+    { label: '출석', value: stats?.present ?? '-' },
+    { label: '지각', value: stats?.late ?? '-' },
+    { label: '불참', value: stats?.absent ?? '-' },
+    { label: 'MVP', value: stats?.mvpCount ?? '-' },
+  ];
+
+  return (
+    <div
+      onClick={onClose}
+      style={{
+        position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)',
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        zIndex: 200, padding: '0 24px',
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          width: '100%', maxWidth: 340, position: 'relative',
+          background: C.surface, borderRadius: 24, padding: '28px 24px 24px',
+          display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16,
+        }}
+      >
+        <button
+          onClick={onClose}
+          style={{
+            position: 'absolute', top: 14, right: 14,
+            background: C.raised, border: 'none', borderRadius: 8,
+            width: 28, height: 28, display: 'flex', alignItems: 'center', justifyContent: 'center',
+            cursor: 'pointer', color: C.muted,
+          }}
+        >
+          <X size={15} />
+        </button>
+
+        {/* 등번호 아바타 */}
+        <div style={{
+          width: 100, height: 100, borderRadius: '50%', flexShrink: 0,
+          background: `linear-gradient(140deg, ${C.blue} 0%, ${C.blueLight} 100%)`,
+          boxShadow: `0 8px 24px ${C.blue}55`,
+          display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+        }}>
+          {hasNumber ? (
+            <>
+              <span style={{ fontSize: 9, fontWeight: 700, color: 'rgba(255,255,255,0.6)', letterSpacing: '0.15em', marginBottom: 1 }}>NO.</span>
+              <span style={{ fontSize: player.number.length > 2 ? 26 : 34, fontWeight: 900, color: '#fff', lineHeight: 1 }}>
+                {player.number}
+              </span>
+            </>
+          ) : (
+            <span style={{ fontSize: 36, fontWeight: 900, color: 'rgba(255,255,255,0.5)' }}>–</span>
+          )}
+        </div>
+
+        {/* 이름 · 포지션 */}
+        <div style={{ textAlign: 'center' }}>
+          <div style={{ fontSize: 22, fontWeight: 800, color: C.text, marginBottom: 8 }}>{player.name}</div>
+          {player.position && (
+            <span style={{
+              fontSize: 11, fontWeight: 700, padding: '3px 12px', borderRadius: 99,
+              background: POSITION_COLORS[player.position], color: '#fff',
+            }}>
+              {player.position}
+            </span>
+          )}
+        </div>
+
+        {/* 기록 그리드 */}
+        <div style={{
+          display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1,
+          width: '100%', background: C.border, borderRadius: 14, overflow: 'hidden',
+        }}>
+          {statsLoading ? (
+            <div style={{ gridColumn: '1/-1', textAlign: 'center', padding: 20, fontSize: 13, color: C.muted }}>
+              기록 불러오는 중...
+            </div>
+          ) : statItems.map((item) => (
+            <div key={item.label} style={{ background: C.surface, padding: '14px 8px', textAlign: 'center' }}>
+              <div style={{ fontSize: 20, fontWeight: 800, color: C.text, marginBottom: 2 }}>{item.value}</div>
+              <div style={{ fontSize: 10, fontWeight: 600, color: C.muted, letterSpacing: '0.08em' }}>{item.label}</div>
+            </div>
+          ))}
         </div>
       </div>
     </div>

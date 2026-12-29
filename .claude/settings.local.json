@@ -20,7 +20,8 @@
       "Bash(npx vite *)",
       "Bash(npx tsc *)",
       "mcp__ide__getDiagnostics",
-      "Bash(git commit *)"
+      "Bash(git commit *)",
+      "Bash(node -e \"require\\('firebase/storage'\\)\")"
     ]
   }
 }
