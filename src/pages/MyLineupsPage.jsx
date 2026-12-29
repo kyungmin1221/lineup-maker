@@ -42,6 +42,9 @@ export default function MyLineupsPage() {
   const [uid, setUid] = useState(null);
   const [showLineupTip, setShowLineupTip] = useState(false);
   const [showLockerTip, setShowLockerTip] = useState(false);
+  const [showAllLineups, setShowAllLineups] = useState(false);
+
+  const LINEUP_PREVIEW_COUNT = 3;
 
   const openGuide = () => {
     trackEvent('view_onboarding_again', { from: 'my_footer' });
@@ -310,7 +313,7 @@ export default function MyLineupsPage() {
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {myLineups.map((lu) => (
+                {(showAllLineups ? myLineups : myLineups.slice(0, LINEUP_PREVIEW_COUNT)).map((lu) => (
                   <div
                     key={lu.id}
                     role="button"
@@ -417,6 +420,35 @@ export default function MyLineupsPage() {
                     </div>
                   </div>
                 ))}
+                {myLineups.length > LINEUP_PREVIEW_COUNT && (
+                  <button
+                    onClick={() => setShowAllLineups((v) => !v)}
+                    style={{
+                      width: '100%',
+                      background: 'transparent',
+                      border: `1px dashed ${C.borderMid}`,
+                      borderRadius: 12,
+                      padding: '12px',
+                      fontSize: 13,
+                      fontWeight: 600,
+                      color: C.sub,
+                      cursor: 'pointer',
+                      transition: 'border-color 0.15s, color 0.15s',
+                    }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.borderColor = C.blueBright;
+                      e.currentTarget.style.color = C.blueBright;
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.borderColor = C.borderMid;
+                      e.currentTarget.style.color = C.sub;
+                    }}
+                  >
+                    {showAllLineups
+                      ? '접기'
+                      : `더 보기 (+${myLineups.length - LINEUP_PREVIEW_COUNT}개)`}
+                  </button>
+                )}
               </div>
             )}
           </div>
