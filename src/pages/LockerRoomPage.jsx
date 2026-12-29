@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, X, Check, ArrowRight, Share2, ChevronDown, Pencil } from 'lucide-react';
+import { ArrowLeft, Plus, X, Check, ArrowRight, Share2, ChevronDown, Pencil } from 'lucide-react';
 import { C, nextId } from '../constants';
 import { subscribeToLockerRoom, updateLockerRoom, joinLockerRoom, addMatch, deleteMatch, updateMatch, startNewSeason, renamePastSeason } from '../firebase/lockerRoomService';
 import { subscribeToTeamLineups } from '../firebase/lineupService';
@@ -284,6 +284,12 @@ export default function LockerRoomPage() {
 
         {/* 헤더 */}
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, marginBottom: 32 }}>
+          <button
+            onClick={() => navigate('/my')}
+            style={{ background: 'none', border: 'none', color: C.text, cursor: 'pointer', padding: '4px 0 0', flexShrink: 0, display: 'flex' }}
+          >
+            <ArrowLeft size={24} strokeWidth={2.5} />
+          </button>
           <div style={{ flex: 1, minWidth: 0 }}>
             <p style={{ fontSize: 11, fontWeight: 600, color: C.muted, letterSpacing: '0.12em', textTransform: 'uppercase', margin: '0 0 6px' }}>
               {isSharedRecordView ? '팀 기록' : '라커룸'}
