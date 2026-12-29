@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { Share2, ArrowLeft, BookOpen } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { Share2, BookOpen } from 'lucide-react';
 import { C } from '../constants';
 import Onboarding from './Onboarding';
 import { trackEvent } from '../lib/analytics';
@@ -14,7 +13,6 @@ export default function Header({
   onShareEdit,
   readOnly,
 }) {
-  const navigate = useNavigate();
   const [showGuide, setShowGuide] = useState(false);
 
   const openGuide = () => {
@@ -73,23 +71,6 @@ export default function Header({
           </button>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <button
-            onClick={() => navigate('/my')}
-            aria-label="뒤로"
-            title="뒤로"
-            style={{
-              background: 'none',
-              border: 'none',
-              color: C.text,
-              cursor: 'pointer',
-              padding: 0,
-              display: 'flex',
-              alignItems: 'center',
-              flexShrink: 0,
-            }}
-          >
-            <ArrowLeft size={26} strokeWidth={2.5} />
-          </button>
           {!readOnly && editingTeam ? (
             <input
               autoFocus
