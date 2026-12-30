@@ -19,7 +19,7 @@ import {
   subscribeToLineup,
   getOrCreateEditToken,
 } from '../firebase/lineupService';
-import { findMyLockerRooms, getLockerRoom } from '../firebase/lockerRoomService';
+import { findMyLockerRooms } from '../firebase/lockerRoomService';
 import { ensureSignedIn } from '../firebase/auth';
 import { trackEvent } from '../lib/analytics';
 import { C, nextId } from '../constants';
@@ -145,18 +145,7 @@ export default function CreatePage() {
 function Editor({ id, initialData, isOwner, uid }) {
   const [editingTeam, setEditingTeam] = useState(false);
   const [showLockerModal, setShowLockerModal] = useState(false);
-  const [showTeamLinkModal, setShowTeamLinkModal] = useState(false);
-  const [teamId, setTeamId] = useState(initialData?.teamId ?? null);
-  const [teamRoomName, setTeamRoomName] = useState(null);
   const { toast, showToast } = useToast();
-
-  // 소속 팀 이름 조회 (teamId 바뀔 때만)
-  useEffect(() => {
-    if (!teamId) { setTeamRoomName(null); return; }
-    getLockerRoom(teamId)
-      .then((room) => setTeamRoomName(room?.name || '이름 없는 라커룸'))
-      .catch(() => setTeamRoomName(null));
-  }, [teamId]);
 
   const {
     teamName, setTeamName,
@@ -209,10 +198,10 @@ function Editor({ id, initialData, isOwner, uid }) {
   // 라인업 변경 시 1초 후 자동 저장
   useEffect(() => {
     const timer = setTimeout(() => {
-      updateLineup(id, { teamName, squad, quarters, record, teamId }).catch(console.error);
+      updateLineup(id, { teamName, squad, quarters, record }).catch(console.error);
     }, 1000);
     return () => clearTimeout(timer);
-  }, [id, teamName, squad, quarters, record, teamId]);
+  }, [id, teamName, squad, quarters, record]);
 
   const isTossApp = window.location.hostname.includes('tossmini.com');
 
@@ -261,27 +250,11 @@ function Editor({ id, initialData, isOwner, uid }) {
     }
   };
 
-  const handleImportFromLockerRoom = (room) => {
+  const handleImportFromLockerRoom = (players) => {
     setShowLockerModal(false);
-    if (room.players.length === 0) {
-      showToast('선수가 없는 라커룸이에요.');
-      return;
-    }
-    if (bench.length > 0) {
-      const ok = window.confirm(
-        `"${room.name || '라커룸'}"의 선수 ${room.players.length}명을 불러올게요.\n\n확인: 기존 대기선수를 지우고 교체\n취소: 기존 선수 유지하고 추가`
-      );
-      if (ok) bench.forEach(p => deleteFromSquad(p.id));
-    }
-    importPlayers(room.players);
-    setTeamId(room.id);
-    showToast(`${room.players.length}명을 대기선수로 불러왔어요!`);
-  };
-
-  const handleLinkTeam = (room) => {
-    setShowTeamLinkModal(false);
-    setTeamId(room.id);
-    showToast(`"${room.name || '라커룸'}"에 연결됐어요!`);
+    if (players.length === 0) return;
+    importPlayers(players);
+    showToast(`${players.length}명을 대기선수로 불러왔어요!`);
   };
 
   // 작성자 댓글: 로컬 + Firestore 동시 저장
@@ -367,39 +340,21 @@ function Editor({ id, initialData, isOwner, uid }) {
 
         <div style={{ margin: '20px 24px 0', height: 1, background: C.border }} />
 
-        {/* 소속 팀 + 라커룸에서 불러오기 */}
-        <div style={{ padding: '16px 24px 0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-          <span style={{ fontSize: 12, color: C.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            소속 팀 · {teamRoomName || '미지정'}
-          </span>
-          <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-            <button
-              onClick={() => setShowTeamLinkModal(true)}
-              style={{
-                fontSize: 12, fontWeight: 600, color: C.sub,
-                background: 'transparent', border: `1px solid ${C.border}`,
-                borderRadius: 99, padding: '5px 12px',
-                cursor: 'pointer', transition: 'border-color 0.15s, color 0.15s',
-              }}
-              onMouseEnter={e => { e.currentTarget.style.borderColor = C.borderMid; e.currentTarget.style.color = C.text; }}
-              onMouseLeave={e => { e.currentTarget.style.borderColor = C.border; e.currentTarget.style.color = C.sub; }}
-            >
-              {teamId ? '팀 변경' : '팀 연결'}
-            </button>
-            <button
-              onClick={() => setShowLockerModal(true)}
-              style={{
-                fontSize: 12, fontWeight: 600, color: C.sub,
-                background: 'transparent', border: `1px solid ${C.border}`,
-                borderRadius: 99, padding: '5px 12px',
-                cursor: 'pointer', transition: 'border-color 0.15s, color 0.15s',
-              }}
-              onMouseEnter={e => { e.currentTarget.style.borderColor = C.borderMid; e.currentTarget.style.color = C.text; }}
-              onMouseLeave={e => { e.currentTarget.style.borderColor = C.border; e.currentTarget.style.color = C.sub; }}
-            >
-              라커룸에서 불러오기
-            </button>
-          </div>
+        {/* 라커룸에서 불러오기 */}
+        <div style={{ padding: '16px 24px 0', display: 'flex', justifyContent: 'flex-end' }}>
+          <button
+            onClick={() => setShowLockerModal(true)}
+            style={{
+              fontSize: 12, fontWeight: 600, color: C.sub,
+              background: 'transparent', border: `1px solid ${C.border}`,
+              borderRadius: 99, padding: '5px 12px',
+              cursor: 'pointer', transition: 'border-color 0.15s, color 0.15s',
+            }}
+            onMouseEnter={e => { e.currentTarget.style.borderColor = C.borderMid; e.currentTarget.style.color = C.text; }}
+            onMouseLeave={e => { e.currentTarget.style.borderColor = C.border; e.currentTarget.style.color = C.sub; }}
+          >
+            라커룸에서 불러오기
+          </button>
         </div>
 
         <Bench
@@ -422,27 +377,22 @@ function Editor({ id, initialData, isOwner, uid }) {
       {showLockerModal && (
         <LockerRoomModal
           uid={uid}
-          title="라커룸에서 불러오기"
           onSelect={handleImportFromLockerRoom}
           onClose={() => setShowLockerModal(false)}
         />
       )}
 
-      {showTeamLinkModal && (
-        <LockerRoomModal
-          uid={uid}
-          title="소속 팀 연결"
-          onSelect={handleLinkTeam}
-          onClose={() => setShowTeamLinkModal(false)}
-        />
-      )}
     </div>
   );
 }
 
-function LockerRoomModal({ uid, title, onSelect, onClose }) {
+const POS_COLOR = { GK: '#f59e0b', DF: '#3b82f6', MF: '#10b981', ST: '#ef4444' };
+
+function LockerRoomModal({ uid, onSelect, onClose }) {
   const [rooms, setRooms] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [selectedRoom, setSelectedRoom] = useState(null);
+  const [checkedIds, setCheckedIds] = useState(new Set());
 
   useEffect(() => {
     if (!uid) { setLoading(false); return; }
@@ -451,6 +401,29 @@ function LockerRoomModal({ uid, title, onSelect, onClose }) {
       .catch(err => console.error('라커룸 목록 로드 실패:', err))
       .finally(() => setLoading(false));
   }, [uid]);
+
+  const handleRoomClick = (room) => {
+    setSelectedRoom(room);
+    setCheckedIds(new Set());
+  };
+
+  const togglePlayer = (id) => {
+    setCheckedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  };
+
+  const allChecked = selectedRoom && checkedIds.size === selectedRoom.players.length;
+  const toggleAll = () => {
+    if (allChecked) setCheckedIds(new Set());
+    else setCheckedIds(new Set(selectedRoom.players.map(p => p.id)));
+  };
+
+  const handleConfirm = () => {
+    onSelect(selectedRoom.players.filter(p => checkedIds.has(p.id)));
+  };
 
   return (
     <div
@@ -467,37 +440,160 @@ function LockerRoomModal({ uid, title, onSelect, onClose }) {
           width: '100%', maxWidth: 400,
           background: C.surface,
           borderRadius: 20,
-          padding: '28px 24px',
+          padding: '24px 24px 20px',
+          maxHeight: '80vh',
+          display: 'flex',
+          flexDirection: 'column',
         }}
       >
-        <p style={{ fontSize: 16, fontWeight: 700, color: C.text, margin: '0 0 16px' }}>
-          {title}
-        </p>
-        {loading ? (
-          <p style={{ fontSize: 14, color: C.muted }}>불러오는 중...</p>
-        ) : rooms.length === 0 ? (
-          <p style={{ fontSize: 14, color: C.muted }}>저장된 라커룸이 없어요. 먼저 라커룸을 만들어보세요.</p>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {rooms.map(r => (
-              <button
-                key={r.id}
-                onClick={() => onSelect(r)}
-                style={{
-                  display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                  background: C.raised, border: `1px solid ${C.border}`,
-                  borderRadius: 12, padding: '14px 18px',
-                  color: C.text, fontSize: 15, fontWeight: 600,
-                  cursor: 'pointer', textAlign: 'left',
-                  transition: 'border-color 0.15s',
-                }}
-                onMouseEnter={e => e.currentTarget.style.borderColor = C.borderMid}
-                onMouseLeave={e => e.currentTarget.style.borderColor = C.border}
-              >
-                <span>{r.name || '이름 없는 라커룸'}</span>
-                <span style={{ fontSize: 13, color: C.muted, fontWeight: 500 }}>{r.players.length}명</span>
-              </button>
-            ))}
+        {/* 헤더 */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
+          {selectedRoom && (
+            <button
+              onClick={() => setSelectedRoom(null)}
+              style={{
+                background: 'none', border: 'none', cursor: 'pointer',
+                padding: '2px 4px 2px 0', color: C.muted, display: 'flex', alignItems: 'center',
+              }}
+            >
+              ←
+            </button>
+          )}
+          <p style={{ fontSize: 16, fontWeight: 700, color: C.text, margin: 0, flex: 1 }}>
+            {selectedRoom ? selectedRoom.name || '이름 없는 라커룸' : '라커룸에서 불러오기'}
+          </p>
+          {selectedRoom && (
+            <button
+              onClick={toggleAll}
+              style={{
+                fontSize: 12, fontWeight: 600,
+                color: allChecked ? C.blueBright : C.muted,
+                background: 'none', border: 'none', cursor: 'pointer', padding: 0,
+              }}
+            >
+              {allChecked ? '전체 해제' : '전체 선택'}
+            </button>
+          )}
+        </div>
+
+        {/* 콘텐츠 */}
+        <div style={{ overflowY: 'auto', flex: 1 }}>
+          {!selectedRoom ? (
+            /* 1단계: 라커룸 목록 */
+            loading ? (
+              <p style={{ fontSize: 14, color: C.muted }}>불러오는 중...</p>
+            ) : rooms.length === 0 ? (
+              <p style={{ fontSize: 14, color: C.muted }}>저장된 라커룸이 없어요. 먼저 라커룸을 만들어보세요.</p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {rooms.map(r => (
+                  <button
+                    key={r.id}
+                    onClick={() => handleRoomClick(r)}
+                    style={{
+                      display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                      background: C.raised, border: `1px solid ${C.border}`,
+                      borderRadius: 12, padding: '14px 18px',
+                      color: C.text, fontSize: 15, fontWeight: 600,
+                      cursor: 'pointer', textAlign: 'left',
+                      transition: 'border-color 0.15s',
+                    }}
+                    onMouseEnter={e => e.currentTarget.style.borderColor = C.borderMid}
+                    onMouseLeave={e => e.currentTarget.style.borderColor = C.border}
+                  >
+                    <span>{r.name || '이름 없는 라커룸'}</span>
+                    <span style={{ fontSize: 13, color: C.muted, fontWeight: 500 }}>{r.players.length}명 →</span>
+                  </button>
+                ))}
+              </div>
+            )
+          ) : (
+            /* 2단계: 선수 선택 */
+            selectedRoom.players.length === 0 ? (
+              <p style={{ fontSize: 14, color: C.muted }}>등록된 선수가 없어요.</p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {selectedRoom.players.map(p => {
+                  const checked = checkedIds.has(p.id);
+                  return (
+                    <button
+                      key={p.id}
+                      onClick={() => togglePlayer(p.id)}
+                      style={{
+                        display: 'flex', alignItems: 'center', gap: 12,
+                        background: checked ? `${C.blue}18` : C.raised,
+                        border: `1px solid ${checked ? C.blue : C.border}`,
+                        borderRadius: 12, padding: '12px 14px',
+                        cursor: 'pointer', textAlign: 'left',
+                        transition: 'background 0.12s, border-color 0.12s',
+                      }}
+                    >
+                      {/* 체크박스 */}
+                      <div style={{
+                        width: 20, height: 20, borderRadius: 6, flexShrink: 0,
+                        border: `2px solid ${checked ? C.blue : C.border}`,
+                        background: checked ? C.blue : 'transparent',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        transition: 'background 0.12s, border-color 0.12s',
+                      }}>
+                        {checked && <span style={{ color: '#fff', fontSize: 12, lineHeight: 1 }}>✓</span>}
+                      </div>
+                      {/* 등번호 */}
+                      {p.number && p.number !== '-' && (
+                        <span style={{ fontSize: 12, color: C.muted, fontWeight: 600, minWidth: 20, textAlign: 'right' }}>
+                          {p.number}
+                        </span>
+                      )}
+                      {/* 이름 */}
+                      <span style={{ fontSize: 14, fontWeight: 600, color: C.text, flex: 1 }}>
+                        {p.name}
+                      </span>
+                      {/* 포지션 뱃지 */}
+                      {p.position && p.position !== '-' && (
+                        <span style={{
+                          fontSize: 11, fontWeight: 700, padding: '2px 7px',
+                          borderRadius: 6, flexShrink: 0,
+                          background: `${POS_COLOR[p.position] || C.muted}22`,
+                          color: POS_COLOR[p.position] || C.muted,
+                        }}>
+                          {p.position}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )
+          )}
+        </div>
+
+        {/* 2단계 하단 버튼 */}
+        {selectedRoom && (
+          <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
+            <button
+              onClick={onClose}
+              style={{
+                flex: 1, padding: '11px 0', borderRadius: 12,
+                border: `1px solid ${C.border}`, background: C.raised,
+                color: C.muted, fontSize: 14, fontWeight: 600, cursor: 'pointer',
+              }}
+            >
+              취소
+            </button>
+            <button
+              onClick={handleConfirm}
+              disabled={checkedIds.size === 0}
+              style={{
+                flex: 2, padding: '11px 0', borderRadius: 12,
+                border: 'none',
+                background: checkedIds.size > 0 ? C.blue : C.raised,
+                color: checkedIds.size > 0 ? '#fff' : C.muted,
+                fontSize: 14, fontWeight: 700, cursor: checkedIds.size > 0 ? 'pointer' : 'default',
+                transition: 'background 0.15s, color 0.15s',
+              }}
+            >
+              {checkedIds.size > 0 ? `${checkedIds.size}명 불러오기` : '선수를 선택하세요'}
+            </button>
           </div>
         )}
       </div>
