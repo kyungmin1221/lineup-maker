@@ -15,7 +15,10 @@ export default defineConfig({
       build: 'vite build',
     },
   },
-  permissions: [],
+  permissions: [
+    { name: 'camera', access: 'access' },
+    { name: 'photos', access: 'read' },
+  ],
   outdir: 'dist',
   navigationBar: {
     withBackButton: false,

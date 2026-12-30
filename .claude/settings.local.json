@@ -30,7 +30,8 @@
       "Bash(node -e \"const pkg = require\\('/Users/kyungmin/kyungmin-prj/lineupMaker/node_modules/@apps-in-toss/web-framework/dist/index.js'\\); console.log\\(Object.keys\\(pkg\\).filter\\(k => k.toLowerCase\\(\\).includes\\('share'\\) || k === 'Share'\\)\\)\")",
       "Bash(node --input-type=module -e \"import * as pkg from '/Users/kyungmin/kyungmin-prj/lineupMaker/node_modules/@apps-in-toss/web-framework/dist/index.js'; console.log\\(Object.keys\\(pkg\\)\\)\")",
       "Bash(node *)",
-      "Bash(npx ait *)"
+      "Bash(npx ait *)",
+      "WebFetch(domain:tossmini-docs.toss.im)"
     ]
   }
 }

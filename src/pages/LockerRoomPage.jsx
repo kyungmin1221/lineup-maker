@@ -1,14 +1,14 @@
 import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Plus, X, Check, ArrowRight, Share2, ChevronDown, Pencil } from 'lucide-react';
+import { ArrowLeft, Plus, X, Check, ArrowRight, Share2, ChevronDown, Pencil, Camera } from 'lucide-react';
 import { C, nextId } from '../constants';
-import { subscribeToLockerRoom, updateLockerRoom, joinLockerRoom, addMatch, deleteMatch, updateMatch, startNewSeason, renamePastSeason } from '../firebase/lockerRoomService';
+import { subscribeToLockerRoom, updateLockerRoom, uploadPlayerPhoto, joinLockerRoom, addMatch, deleteMatch, updateMatch, startNewSeason, renamePastSeason } from '../firebase/lockerRoomService';
 import { subscribeToTeamLineups } from '../firebase/lineupService';
 import { aggregateTeamRecords, adjustArchivedStat } from '../lib/teamStats';
 import { ensureSignedIn } from '../firebase/auth';
 import { useToast } from '../hooks/useToast';
 import Toast from '../components/Toast';
-import { Share } from '@apps-in-toss/web-framework';
+import { Share, Device } from '@apps-in-toss/web-framework';
 import { Stepper } from '../components/MatchRecord';
 
 const POSITION_COLORS = { GK: '#f59e0b', DF: '#3b82f6', MF: '#10b981', ST: '#ef4444' };
@@ -238,6 +238,11 @@ export default function LockerRoomPage() {
   };
 
   const canEdit = !!uid && (uid === ownerId || memberIds.includes(uid));
+
+  const handlePlayerPhotoUpdate = (playerId, photoUrl) => {
+    const updated = players.map(p => p.id === playerId ? { ...p, photoUrl } : p);
+    updateLockerRoom(id, { players: updated }).catch(console.error);
+  };
 
   const handleAddPlayer = () => {
     if (!newName.trim()) return;
@@ -483,13 +488,18 @@ export default function LockerRoomPage() {
                   onClick={() => setProfilePlayerId(p.id)}
                   style={{
                     width: 36, height: 36, borderRadius: 10, flexShrink: 0,
-                    background: `linear-gradient(135deg, ${C.blue} 0%, ${C.blueLight} 100%)`,
+                    background: p.photoUrl ? 'transparent' : `linear-gradient(135deg, ${C.blue} 0%, ${C.blueLight} 100%)`,
                     border: 'none', cursor: 'pointer', padding: 0,
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
                     fontSize: 13, fontWeight: 800, color: '#fff',
+                    overflow: 'hidden',
                   }}
                 >
-                  {p.number && p.number !== '-' ? p.number : '?'}
+                  {p.photoUrl ? (
+                    <img src={p.photoUrl} alt={p.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  ) : (
+                    p.number && p.number !== '-' ? p.number : '?'
+                  )}
                 </button>
                 <span
                   onClick={() => setProfilePlayerId(p.id)}
@@ -638,6 +648,9 @@ export default function LockerRoomPage() {
             stats={profileStats}
             statsLoading={!activePastSeason && lineupsState !== 'loaded'}
             seasonLabel={seasonLabel}
+            teamId={id}
+            canEdit={canEdit}
+            onPhotoUpdate={handlePlayerPhotoUpdate}
             onClose={() => setProfilePlayerId(null)}
           />
         );
@@ -1446,10 +1459,37 @@ function AddMatchModal({ players, onSave, onClose, initialMatch }) {
   );
 }
 
-function PlayerProfileModal({ player, stats, statsLoading, seasonLabel, onClose }) {
+function PlayerProfileModal({ player, stats, statsLoading, seasonLabel, teamId, canEdit, onPhotoUpdate, onClose }) {
+  const [showPhotoMenu, setShowPhotoMenu] = useState(false);
+  const [uploading, setUploading] = useState(false);
+
   if (!player) return null;
 
   const hasNumber = player.number && player.number !== '-';
+
+  const handlePhotoSource = async (source) => {
+    setShowPhotoMenu(false);
+    setUploading(true);
+    try {
+      let imageResult;
+      if (source === 'camera') {
+        imageResult = await Device.openCamera({ maxWidth: 512 });
+      } else {
+        const photos = await Device.getPhotos({ maxCount: 1, maxWidth: 512 });
+        if (!photos || photos.length === 0) return;
+        imageResult = photos[0];
+      }
+      if (!imageResult?.dataUri) return;
+      const response = await fetch(imageResult.dataUri);
+      const blob = await response.blob();
+      const photoUrl = await uploadPlayerPhoto(teamId, player.id, blob);
+      onPhotoUpdate(player.id, photoUrl);
+    } catch (err) {
+      console.error('사진 업로드 실패:', err);
+    } finally {
+      setUploading(false);
+    }
+  };
 
   const statItems = [
     { label: '골', value: stats?.goals ?? '-' },
@@ -1489,22 +1529,44 @@ function PlayerProfileModal({ player, stats, statsLoading, seasonLabel, onClose 
           <X size={15} />
         </button>
 
-        {/* 등번호 아바타 */}
-        <div style={{
-          width: 100, height: 100, borderRadius: '50%', flexShrink: 0,
-          background: `linear-gradient(140deg, ${C.blue} 0%, ${C.blueLight} 100%)`,
-          boxShadow: `0 8px 24px ${C.blue}55`,
-          display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-        }}>
-          {hasNumber ? (
-            <>
-              <span style={{ fontSize: 9, fontWeight: 700, color: 'rgba(255,255,255,0.6)', letterSpacing: '0.15em', marginBottom: 1 }}>NO.</span>
-              <span style={{ fontSize: player.number.length > 2 ? 26 : 34, fontWeight: 900, color: '#fff', lineHeight: 1 }}>
-                {player.number}
-              </span>
-            </>
-          ) : (
-            <span style={{ fontSize: 36, fontWeight: 900, color: 'rgba(255,255,255,0.5)' }}>–</span>
+        {/* 프로필 아바타 */}
+        <div style={{ position: 'relative' }}>
+          <div style={{
+            width: 100, height: 100, borderRadius: '50%', flexShrink: 0,
+            background: player.photoUrl ? '#000' : `linear-gradient(140deg, ${C.blue} 0%, ${C.blueLight} 100%)`,
+            boxShadow: `0 8px 24px ${C.blue}55`,
+            display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+            overflow: 'hidden',
+          }}>
+            {player.photoUrl ? (
+              <img src={player.photoUrl} alt={player.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            ) : uploading ? (
+              <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.7)' }}>업로드 중...</span>
+            ) : hasNumber ? (
+              <>
+                <span style={{ fontSize: 9, fontWeight: 700, color: 'rgba(255,255,255,0.6)', letterSpacing: '0.15em', marginBottom: 1 }}>NO.</span>
+                <span style={{ fontSize: player.number.length > 2 ? 26 : 34, fontWeight: 900, color: '#fff', lineHeight: 1 }}>
+                  {player.number}
+                </span>
+              </>
+            ) : (
+              <span style={{ fontSize: 36, fontWeight: 900, color: 'rgba(255,255,255,0.5)' }}>–</span>
+            )}
+          </div>
+          {/* 카메라 버튼 (관리자만) */}
+          {canEdit && !uploading && (
+            <button
+              onClick={(e) => { e.stopPropagation(); setShowPhotoMenu(true); }}
+              style={{
+                position: 'absolute', bottom: 0, right: 0,
+                width: 30, height: 30, borderRadius: '50%',
+                background: C.blue, border: `2px solid ${C.surface}`,
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                cursor: 'pointer',
+              }}
+            >
+              <Camera size={14} color="#fff" />
+            </button>
           )}
         </div>
 
@@ -1548,6 +1610,63 @@ function PlayerProfileModal({ player, stats, statsLoading, seasonLabel, onClose 
           ))}
         </div>
       </div>
+
+      {/* 사진 선택 액션 시트 */}
+      {showPhotoMenu && (
+        <div
+          onClick={(e) => { e.stopPropagation(); setShowPhotoMenu(false); }}
+          style={{
+            position: 'fixed', inset: 0,
+            display: 'flex', alignItems: 'flex-end', justifyContent: 'center',
+            zIndex: 300,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%', maxWidth: 480,
+              background: C.surface, borderRadius: '20px 20px 0 0',
+              padding: '20px 20px 32px',
+              display: 'flex', flexDirection: 'column', gap: 10,
+            }}
+          >
+            <p style={{ fontSize: 13, fontWeight: 600, color: C.muted, margin: '0 0 4px', textAlign: 'center' }}>
+              프로필 사진 변경
+            </p>
+            <button
+              onClick={() => handlePhotoSource('camera')}
+              style={{
+                padding: '14px 0', borderRadius: 14,
+                background: C.raised, border: `1px solid ${C.border}`,
+                color: C.text, fontSize: 15, fontWeight: 600, cursor: 'pointer',
+              }}
+            >
+              카메라로 촬영
+            </button>
+            <button
+              onClick={() => handlePhotoSource('gallery')}
+              style={{
+                padding: '14px 0', borderRadius: 14,
+                background: C.raised, border: `1px solid ${C.border}`,
+                color: C.text, fontSize: 15, fontWeight: 600, cursor: 'pointer',
+              }}
+            >
+              갤러리에서 선택
+            </button>
+            <button
+              onClick={() => setShowPhotoMenu(false)}
+              style={{
+                padding: '14px 0', borderRadius: 14,
+                background: 'transparent', border: 'none',
+                color: C.muted, fontSize: 14, fontWeight: 600, cursor: 'pointer',
+                marginTop: 2,
+              }}
+            >
+              취소
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
