@@ -10,6 +10,7 @@ export default function Bench({
   readOnly,
 }) {
   const [name, setName] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(null); // { id, name }
 
   const handleAdd = () => {
     if (!name.trim()) return;
@@ -96,7 +97,7 @@ export default function Bench({
                   size={12}
                   onClick={(e) => {
                     e.stopPropagation();
-                    onDeleteFromSquad(p.id);
+                    setConfirmDelete({ id: p.id, name: p.name });
                   }}
                   style={{
                     color: C.muted,
@@ -159,6 +160,80 @@ export default function Bench({
           >
             <Plus size={18} color="#fff" />
           </button>
+        </div>
+      )}
+      {/* delete confirmation modal */}
+      {confirmDelete && (
+        <div
+          onClick={() => setConfirmDelete(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0,0,0,0.55)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1000,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: C.surface,
+              border: `1px solid ${C.border}`,
+              borderRadius: 16,
+              padding: '24px 20px 20px',
+              width: 280,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
+            <p style={{ fontSize: 15, fontWeight: 700, color: C.text, margin: 0 }}>
+              선수 삭제
+            </p>
+            <p style={{ fontSize: 13, color: C.muted, margin: 0, lineHeight: 1.5 }}>
+              <span style={{ color: C.text, fontWeight: 600 }}>{confirmDelete.name}</span> 선수를
+              명단에서 삭제할까요?
+            </p>
+            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+              <button
+                onClick={() => setConfirmDelete(null)}
+                style={{
+                  flex: 1,
+                  padding: '10px 0',
+                  borderRadius: 10,
+                  border: `1px solid ${C.border}`,
+                  background: C.raised,
+                  color: C.muted,
+                  fontSize: 14,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                취소
+              </button>
+              <button
+                onClick={() => {
+                  onDeleteFromSquad(confirmDelete.id);
+                  setConfirmDelete(null);
+                }}
+                style={{
+                  flex: 1,
+                  padding: '10px 0',
+                  borderRadius: 10,
+                  border: 'none',
+                  background: '#e53935',
+                  color: '#fff',
+                  fontSize: 14,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                삭제
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
