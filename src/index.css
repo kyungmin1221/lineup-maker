@@ -8,7 +8,7 @@ html, body, #root { height: 100%; font-family: 'Inter', -apple-system, sans-seri
 
 input, button { font-family: inherit; }
 
-input::placeholder { opacity: 0.4; }
+input::placeholder { color: #8BA0BE; opacity: 1; }
 
 .lm-token { touch-action: none; }
 

@@ -55,7 +55,7 @@ export default function Comments({ quarter, onAddComment, canDelete, onDeleteCom
     <div style={{ padding: '20px 24px 48px' }}>
       {/* header */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
-        <p style={{ fontSize: 11, fontWeight: 600, color: C.muted, letterSpacing: '0.1em', textTransform: 'uppercase' }}>
+        <p style={{ fontSize: 11, fontWeight: 600, color: C.sub, letterSpacing: '0.1em', textTransform: 'uppercase' }}>
           {quarter.label} 코멘트
         </p>
         {quarter.comments.length > 0 && (
@@ -79,7 +79,7 @@ export default function Comments({ quarter, onAddComment, canDelete, onDeleteCom
           }}
         >
         {quarter.comments.length === 0 ? (
-          <p style={{ fontSize: 14, color: C.muted }}>아직 코멘트가 없어요.</p>
+          <p style={{ fontSize: 14, color: C.sub }}>아직 코멘트가 없어요.</p>
         ) : (
           quarter.comments.map((c, i) => (
             <div key={c.createdAt ?? i} style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>

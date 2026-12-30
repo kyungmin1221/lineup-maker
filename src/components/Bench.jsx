@@ -25,7 +25,7 @@ export default function Bench({
         style={{
           fontSize: 11,
           fontWeight: 600,
-          color: C.muted,
+          color: C.sub,
           letterSpacing: '0.1em',
           textTransform: 'uppercase',
           marginBottom: 12,
@@ -111,7 +111,7 @@ export default function Bench({
           ))}
         </div>
       ) : (
-        <p style={{ fontSize: 13, color: C.muted, paddingBottom: 4 }}>
+        <p style={{ fontSize: 13, color: C.sub, paddingBottom: 4 }}>
           전원 필드에 배치됨
         </p>
       )}

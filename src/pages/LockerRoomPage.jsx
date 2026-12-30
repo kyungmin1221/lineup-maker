@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Plus, X, Check, ArrowRight, Share2, ChevronDown, Pencil, Camera } from 'lucide-react';
 import { C, nextId } from '../constants';
-import { subscribeToLockerRoom, updateLockerRoom, uploadPlayerPhoto, joinLockerRoom, addMatch, deleteMatch, updateMatch, startNewSeason, renamePastSeason } from '../firebase/lockerRoomService';
+import { subscribeToLockerRoom, updateLockerRoom, joinLockerRoom, addMatch, deleteMatch, updateMatch, startNewSeason, renamePastSeason } from '../firebase/lockerRoomService';
 import { subscribeToTeamLineups } from '../firebase/lineupService';
 import { aggregateTeamRecords, adjustArchivedStat } from '../lib/teamStats';
 import { ensureSignedIn } from '../firebase/auth';
@@ -492,7 +492,7 @@ export default function LockerRoomPage() {
                     border: 'none', cursor: 'pointer', padding: 0,
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
                     fontSize: 13, fontWeight: 800, color: '#fff',
-                    overflow: 'hidden',
+                    overflow: 'hidden', position: 'relative',
                   }}
                 >
                   {p.photoUrl ? (
@@ -501,6 +501,14 @@ export default function LockerRoomPage() {
                     p.number && p.number !== '-' ? p.number : '?'
                   )}
                 </button>
+                {p.photoUrl && p.number && p.number !== '-' && (
+                  <span style={{
+                    fontSize: 13, fontWeight: 700, color: C.sub,
+                    flexShrink: 0, minWidth: 18, textAlign: 'center',
+                  }}>
+                    {p.number}
+                  </span>
+                )}
                 <span
                   onClick={() => setProfilePlayerId(p.id)}
                   style={{ flex: 1, fontSize: 15, fontWeight: 600, color: C.text, cursor: 'pointer' }}
@@ -651,6 +659,7 @@ export default function LockerRoomPage() {
             teamId={id}
             canEdit={canEdit}
             onPhotoUpdate={handlePlayerPhotoUpdate}
+            showToast={showToast}
             onClose={() => setProfilePlayerId(null)}
           />
         );
@@ -1459,7 +1468,7 @@ function AddMatchModal({ players, onSave, onClose, initialMatch }) {
   );
 }
 
-function PlayerProfileModal({ player, stats, statsLoading, seasonLabel, teamId, canEdit, onPhotoUpdate, onClose }) {
+function PlayerProfileModal({ player, stats, statsLoading, seasonLabel, teamId, canEdit, onPhotoUpdate, showToast, onClose }) {
   const [showPhotoMenu, setShowPhotoMenu] = useState(false);
   const [uploading, setUploading] = useState(false);
 
@@ -1473,19 +1482,21 @@ function PlayerProfileModal({ player, stats, statsLoading, seasonLabel, teamId, 
     try {
       let imageResult;
       if (source === 'camera') {
-        imageResult = await Device.openCamera({ maxWidth: 512 });
+        imageResult = await Device.openCamera({ base64: true, maxWidth: 128 });
       } else {
-        const photos = await Device.getPhotos({ maxCount: 1, maxWidth: 512 });
+        const photos = await Device.getPhotos({ maxCount: 1, maxWidth: 128, base64: true });
         if (!photos || photos.length === 0) return;
         imageResult = photos[0];
       }
-      if (!imageResult?.dataUri) return;
-      const response = await fetch(imageResult.dataUri);
-      const blob = await response.blob();
-      const photoUrl = await uploadPlayerPhoto(teamId, player.id, blob);
+      if (!imageResult?.dataUri) {
+        showToast('사진을 가져오지 못했어요.');
+        return;
+      }
+      const photoUrl = `data:image/jpeg;base64,${imageResult.dataUri}`;
       onPhotoUpdate(player.id, photoUrl);
     } catch (err) {
-      console.error('사진 업로드 실패:', err);
+      console.error('사진 저장 실패:', err);
+      showToast(`실패: ${err?.code ?? err?.message ?? String(err)}`);
     } finally {
       setUploading(false);
     }
@@ -1532,6 +1543,7 @@ function PlayerProfileModal({ player, stats, statsLoading, seasonLabel, teamId, 
         {/* 프로필 아바타 */}
         <div style={{ position: 'relative' }}>
           <div style={{
+            position: 'relative',
             width: 100, height: 100, borderRadius: '50%', flexShrink: 0,
             background: player.photoUrl ? '#000' : `linear-gradient(140deg, ${C.blue} 0%, ${C.blueLight} 100%)`,
             boxShadow: `0 8px 24px ${C.blue}55`,
@@ -1551,6 +1563,21 @@ function PlayerProfileModal({ player, stats, statsLoading, seasonLabel, teamId, 
               </>
             ) : (
               <span style={{ fontSize: 36, fontWeight: 900, color: 'rgba(255,255,255,0.5)' }}>–</span>
+            )}
+            {/* 사진 위 등번호 오버레이 */}
+            {player.photoUrl && hasNumber && !uploading && (
+              <div style={{
+                position: 'absolute', bottom: 0, left: 0, right: 0, height: 46,
+                background: 'linear-gradient(to bottom, transparent, rgba(0,0,0,0.68))',
+                display: 'flex', flexDirection: 'column',
+                alignItems: 'center', justifyContent: 'flex-end',
+                paddingBottom: 9,
+              }}>
+                <span style={{ fontSize: 7, fontWeight: 700, color: 'rgba(255,255,255,0.6)', letterSpacing: '0.14em', lineHeight: 1, marginBottom: 1 }}>NO.</span>
+                <span style={{ fontSize: player.number.length > 2 ? 16 : 20, fontWeight: 900, color: '#fff', lineHeight: 1 }}>
+                  {player.number}
+                </span>
+              </div>
             )}
           </div>
           {/* 카메라 버튼 (관리자만) */}
